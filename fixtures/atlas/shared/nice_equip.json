@@ -1,0 +1,12 @@
+[
+  {
+    "id": 900,
+    "name": "Fixture CE",
+    "collectionNo": 8,
+    "atkGrowth": [
+      100,
+      125,
+      150
+    ]
+  }
+]

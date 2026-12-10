@@ -1,0 +1,16 @@
+{
+  "cache": {
+    "replaced": {
+      "userSvt": [
+        {
+          "id": 1,
+          "svtId": 701600,
+          "lv": 80,
+          "adjustAtk": 100,
+          "limitCount": 4,
+          "treasureDeviceLv1": 1
+        }
+      ]
+    }
+  }
+}

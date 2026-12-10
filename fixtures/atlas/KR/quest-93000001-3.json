@@ -1,0 +1,35 @@
+{
+  "id": 93000001,
+  "name": "집터",
+  "warId": 100,
+  "consumeType": "ap",
+  "consume": 3,
+  "openedAt": 946652400,
+  "closedAt": 1893423600,
+  "phases": [
+    1,
+    2,
+    3
+  ],
+  "releaseConditions": [
+    {
+      "type": "questClear",
+      "targetId": 1000001,
+      "value": 0,
+      "closedMessage": ""
+    }
+  ],
+  "releaseOverwrites": [],
+  "phase": 3,
+  "drops": [],
+  "stages": [
+    {
+      "wave": 1,
+      "enemies": []
+    },
+    {
+      "wave": 2,
+      "enemies": []
+    }
+  ]
+}

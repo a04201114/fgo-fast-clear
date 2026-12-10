@@ -1,0 +1,57 @@
+{
+  "context": {
+    "region": "NA",
+    "profile": "planner-public-demo",
+    "quest": 93000001,
+    "phase": 3,
+    "rules": {
+      "command_spells": 1
+    }
+  },
+  "party": {
+    "slots": [
+      {
+        "unit": {
+          "source": "owned",
+          "copy": "jeanne",
+          "ce": "kaleidoscope"
+        },
+        "np": 203201,
+        "appearance": {
+          "Ascension": 3
+        }
+      },
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "script": {
+    "turns": [
+      {
+        "wave": 1,
+        "actions": [
+          {
+            "kind": "np",
+            "seat": 1
+          }
+        ]
+      },
+      {
+        "wave": 2,
+        "actions": [
+          {
+            "kind": "spell",
+            "seat": 1
+          },
+          {
+            "kind": "np",
+            "seat": 1
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "servants": [
+    {
+      "copy": "manual-a",
+      "id": 101,
+      "level": 2,
+      "fou_atk": 0,
+      "skills": [
+        null,
+        3
+      ],
+      "appends": [
+        0,
+        null,
+        4
+      ]
+    }
+  ],
+  "equips": [
+    {
+      "copy": "manual-ce",
+      "id": 900,
+      "level": 1
+    }
+  ]
+}

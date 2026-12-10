@@ -1,0 +1,198 @@
+//! The only network entry point. Every remote path is a public Atlas Academy GET.
+use anyhow::{bail, ensure, Context, Result};
+use fgo_domain::*;
+use fgo_storage::Store;
+use serde::{de::DeserializeOwned, Deserialize};
+use std::{
+    collections::BTreeMap,
+    io::{BufReader, Read},
+    time::Duration,
+};
+
+pub const EXPORTS: [&str; 13] = [
+    "nice_servant",
+    "nice_equip",
+    "nice_mystic_code",
+    "nice_event",
+    "nice_war",
+    "nice_item",
+    "nice_trait",
+    "NiceClassRelation",
+    "NiceClassAttackRate",
+    "NiceAttributeRelation",
+    "NiceCard",
+    "NiceSvtGrailCost",
+    "NiceConstant",
+];
+
+pub trait PublicSource {
+    fn open(&self, path: &str) -> Result<Box<dyn Read + '_>>;
+}
+pub struct Atlas {
+    agent: ureq::Agent,
+}
+impl Default for Atlas {
+    fn default() -> Self {
+        Self {
+            agent: ureq::AgentBuilder::new()
+                .timeout_connect(Duration::from_secs(15))
+                .timeout_read(Duration::from_secs(120))
+                .user_agent("fgo-fast-clear/0.1")
+                .build(),
+        }
+    }
+}
+impl PublicSource for Atlas {
+    fn open(&self, path: &str) -> Result<Box<dyn Read + '_>> {
+        let response = self
+            .agent
+            .get(&format!("https://api.atlasacademy.io{path}"))
+            .call()
+            .with_context(|| format!("public Atlas GET {path}"))?;
+        Ok(response.into_reader())
+    }
+}
+fn read<T: DeserializeOwned>(source: &impl PublicSource, path: &str) -> Result<T> {
+    let reader =
+        BufReader::with_capacity(131072, source.open(path).with_context(|| path.to_owned())?);
+    serde_json::from_reader(reader).with_context(|| format!("decoding Atlas {path}"))
+}
+pub fn manifest(source: &impl PublicSource, region: Region) -> Result<Version> {
+    let info: BTreeMap<String, Version> = read(source, "/info")?;
+    let v = info
+        .get(region.code())
+        .context("region missing from Atlas /info")?;
+    ensure!(
+        !v.hash.is_empty() && v.timestamp > 0,
+        "invalid regional version in /info"
+    );
+    Ok(v.clone())
+}
+fn export<T: DeserializeOwned>(s: &impl PublicSource, r: Region, name: &str) -> Result<T> {
+    read(s, &format!("/export/{}/{name}.json", r.code()))
+}
+fn index<T: DeserializeOwned>(
+    s: &impl PublicSource,
+    r: Region,
+    name: &str,
+    id: impl Fn(&T) -> Id,
+) -> Result<Index<T>> {
+    let rows: Vec<T> = export(s, r, name)?;
+    let mut result = Index::new();
+    for row in rows {
+        let key = id(&row);
+        ensure!(
+            result.insert(key, row).is_none(),
+            "duplicate {name} master ID {key}"
+        );
+    }
+    Ok(result)
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refresh {
+    Updated,
+    Unchanged,
+}
+pub fn refresh(store: &mut Store, source: &impl PublicSource, region: Region) -> Result<Refresh> {
+    let previous = store.version(region)?;
+    let version = manifest(source, region)?;
+    if previous.as_ref() == Some(&version) && store.has_current_projection(region, &version)? {
+        return Ok(Refresh::Unchanged);
+    }
+    let data = GameData {
+        region,
+        version,
+        servants: index(source, region, "nice_servant", |s: &Servant| s.id)?,
+        equips: index(source, region, "nice_equip", |e: &Equip| e.id)?,
+        mystic_codes: index(source, region, "nice_mystic_code", |c: &MysticCode| c.id)?,
+        events: index(source, region, "nice_event", |e: &Event| e.id)?,
+        wars: index(source, region, "nice_war", |w: &War| w.id)?,
+        items: index(source, region, "nice_item", |i: &Named| i.id)?,
+        traits: export(source, region, "nice_trait")?,
+        constants: Constants {
+            class_relation: export(source, region, "NiceClassRelation")?,
+            class_attack: export(source, region, "NiceClassAttackRate")?,
+            attribute_relation: export(source, region, "NiceAttributeRelation")?,
+            cards: export(source, region, "NiceCard")?,
+            grail_cost: export(source, region, "NiceSvtGrailCost")?,
+            values: export(source, region, "NiceConstant")?,
+        },
+    };
+    ensure!(
+        manifest(source, region)? == data.version,
+        "Atlas data changed during download; retry refresh"
+    );
+    store.publish(&data, previous.as_ref())?;
+    Ok(Refresh::Updated)
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PhaseResponse {
+    #[serde(flatten)]
+    quest: Quest,
+    phase: u32,
+    enemy_hash: Option<String>,
+    stages: Vec<Stage>,
+    drops: Vec<DropSample>,
+}
+pub fn quest_phase(
+    store: &Store,
+    source: &impl PublicSource,
+    region: Region,
+    quest: Id,
+    phase: u32,
+) -> Result<QuestSnapshot> {
+    let version = store
+        .version(region)?
+        .context("refresh this region before loading a phase")?;
+    if let Some(hit) = store.phase(region, &version, quest, phase)? {
+        return Ok(hit);
+    }
+    download_phase(store, source, region, quest, phase, version)
+}
+/// Refresh the selected upstream enemy hash and drop samples even within one master-data revision.
+pub fn refresh_phase(
+    store: &Store,
+    source: &impl PublicSource,
+    region: Region,
+    quest: Id,
+    phase: u32,
+) -> Result<QuestSnapshot> {
+    let version = store
+        .version(region)?
+        .context("refresh this region before loading a phase")?;
+    download_phase(store, source, region, quest, phase, version)
+}
+fn download_phase(
+    store: &Store,
+    source: &impl PublicSource,
+    region: Region,
+    quest: Id,
+    phase: u32,
+    version: Version,
+) -> Result<QuestSnapshot> {
+    if manifest(source, region)? != version {
+        bail!("regional catalog is stale; refresh before loading this quest")
+    }
+    let path = format!("/nice/{}/quest/{quest}/{phase}", region.code());
+    let data: PhaseResponse = read(source, &path)?;
+    ensure!(
+        data.quest.id == quest && data.phase == phase,
+        "wrong phase returned by {path}"
+    );
+    ensure!(
+        manifest(source, region)? == version,
+        "Atlas changed while loading this phase"
+    );
+    let snapshot = QuestSnapshot {
+        region,
+        version,
+        quest: data.quest,
+        phase: data.phase,
+        enemy_hash: data.enemy_hash,
+        stages: data.stages,
+        drops: data.drops,
+    };
+    store.save_phase(&snapshot)?;
+    Ok(snapshot)
+}

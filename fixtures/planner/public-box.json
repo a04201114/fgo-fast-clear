@@ -1,0 +1,33 @@
+{
+  "servants": [
+    {
+      "copy": "jeanne",
+      "id": 203200,
+      "level": 90,
+      "ascension": 4,
+      "np_level": 1,
+      "fou_atk": 1000,
+      "grails": 0,
+      "skills": [
+        10,
+        10,
+        10
+      ],
+      "appends": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    }
+  ],
+  "equips": [
+    {
+      "copy": "kaleidoscope",
+      "id": 9400340,
+      "level": 20,
+      "limit_count": 4
+    }
+  ]
+}

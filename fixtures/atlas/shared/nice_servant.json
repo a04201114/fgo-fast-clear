@@ -1,0 +1,184 @@
+[
+  {
+    "id": 101,
+    "collectionNo": 7,
+    "name": "Fixture Saber",
+    "className": "saber",
+    "attribute": "human",
+    "atkGrowth": [
+      900,
+      901,
+      950,
+      1000
+    ],
+    "noblePhantasms": [
+      {
+        "id": 1001,
+        "card": "1",
+        "npGain": {
+          "np": [
+            51,
+            51,
+            51,
+            51,
+            51
+          ],
+          "defence": [
+            301,
+            301,
+            301,
+            301,
+            301
+          ]
+        },
+        "npDistribution": [
+          16,
+          33,
+          51
+        ],
+        "functions": [
+          {
+            "funcType": "damageNp",
+            "funcTargetType": "enemyAll",
+            "svals": [
+              {
+                "Rate": 1000,
+                "Value": 1000
+              },
+              {
+                "Rate": 1000,
+                "Value": 1500
+              },
+              {
+                "Rate": 1000,
+                "Value": 1600
+              },
+              {
+                "Rate": 1000,
+                "Value": 1700
+              },
+              {
+                "Rate": 1000,
+                "Value": 1800
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": 1003,
+        "card": "3",
+        "npGain": {
+          "np": [
+            57,
+            57,
+            57,
+            57,
+            57
+          ],
+          "defence": [
+            301,
+            301,
+            301,
+            301,
+            301
+          ]
+        },
+        "npDistribution": [
+          100
+        ],
+        "functions": [
+          {
+            "funcType": "damageNpPierce",
+            "funcTargetType": "enemy",
+            "svals": [
+              {
+                "Rate": 1000,
+                "Value": 1000
+              },
+              {
+                "Rate": 1000,
+                "Value": 1500
+              },
+              {
+                "Rate": 1000,
+                "Value": 1600
+              },
+              {
+                "Rate": 1000,
+                "Value": 1700
+              },
+              {
+                "Rate": 1000,
+                "Value": 1800
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": 102,
+    "collectionNo": 9,
+    "name": "Fixture Berserker",
+    "className": "berserker",
+    "attribute": "earth",
+    "atkGrowth": [
+      10000
+    ],
+    "noblePhantasms": [
+      {
+        "id": 1002,
+        "card": "2",
+        "npGain": {
+          "np": [
+            75,
+            75,
+            75,
+            75,
+            75
+          ],
+          "defence": [
+            301,
+            301,
+            301,
+            301,
+            301
+          ]
+        },
+        "npDistribution": [
+          100
+        ],
+        "functions": [
+          {
+            "funcType": "damageNp",
+            "funcTargetType": "enemy",
+            "svals": [
+              {
+                "Rate": 1000,
+                "Value": 2000
+              },
+              {
+                "Rate": 1000,
+                "Value": 2500
+              },
+              {
+                "Rate": 1000,
+                "Value": 2600
+              },
+              {
+                "Rate": 1000,
+                "Value": 2700
+              },
+              {
+                "Rate": 1000,
+                "Value": 2800
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]

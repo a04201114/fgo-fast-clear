@@ -1,0 +1,240 @@
+{
+  "id": 93000001,
+  "name": "The Residential Ruin",
+  "warId": 100,
+  "consumeType": "ap",
+  "consume": 3,
+  "openedAt": 946684800,
+  "closedAt": 1893456000,
+  "phases": [
+    1,
+    2,
+    3
+  ],
+  "releaseConditions": [
+    {
+      "type": "questClear",
+      "targetId": 1000001,
+      "value": 0,
+      "closedMessage": ""
+    }
+  ],
+  "releaseOverwrites": [],
+  "phase": 3,
+  "enemyHash": "1_0301_b77ed4f",
+  "drops": [
+    {
+      "type": "servant",
+      "objectId": 9701200,
+      "num": 1,
+      "dropCount": 488643,
+      "runs": 3258356,
+      "dropExpected": 0.1499661178827605,
+      "dropVariance": 0.14230343417442676
+    },
+    {
+      "type": "item",
+      "objectId": 1,
+      "num": 10000,
+      "dropCount": 1956540,
+      "runs": 3258356,
+      "dropExpected": 0.6004684570992243,
+      "dropVariance": 0.4801470204895058
+    },
+    {
+      "type": "item",
+      "objectId": 6001,
+      "num": 1,
+      "dropCount": 560577,
+      "runs": 3258356,
+      "dropExpected": 0.17204289525147037,
+      "dropVariance": 0.15967618933744682
+    },
+    {
+      "type": "item",
+      "objectId": 6516,
+      "num": 1,
+      "dropCount": 289150,
+      "runs": 3258356,
+      "dropExpected": 0.08874107065035251,
+      "dropVariance": 0.08531744374736656
+    }
+  ],
+  "stages": [
+    {
+      "wave": 1,
+      "enemies": [
+        {
+          "uniqueId": 7,
+          "name": "Skeleton",
+          "deck": "enemy",
+          "hp": 808,
+          "serverMod": {
+            "tdRate": 1200,
+            "tdAttackRate": 1200,
+            "starRate": 0
+          },
+          "enemyScript": {},
+          "classPassive": {
+            "classPassive": [],
+            "addPassive": [],
+            "appendPassiveSkillIds": [],
+            "appendPassiveSkillLvs": []
+          },
+          "svt": {
+            "id": 9930100,
+            "className": "saber",
+            "attribute": "human"
+          },
+          "traits": [
+            {
+              "id": 5000
+            },
+            {
+              "id": 5010
+            },
+            {
+              "id": 202
+            },
+            {
+              "id": 1002
+            },
+            {
+              "id": 1102
+            },
+            {
+              "id": 1100
+            },
+            {
+              "id": 2018
+            },
+            {
+              "id": 2040
+            },
+            {
+              "id": 2019
+            },
+            {
+              "id": 100
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "wave": 2,
+      "enemies": [
+        {
+          "uniqueId": 8,
+          "name": "Skeleton A",
+          "deck": "enemy",
+          "hp": 808,
+          "serverMod": {
+            "tdRate": 1200,
+            "tdAttackRate": 1200,
+            "starRate": 0
+          },
+          "enemyScript": {},
+          "classPassive": {
+            "classPassive": [],
+            "addPassive": [],
+            "appendPassiveSkillIds": [],
+            "appendPassiveSkillLvs": []
+          },
+          "svt": {
+            "id": 9930100,
+            "className": "saber",
+            "attribute": "human"
+          },
+          "traits": [
+            {
+              "id": 5000
+            },
+            {
+              "id": 5010
+            },
+            {
+              "id": 202
+            },
+            {
+              "id": 1002
+            },
+            {
+              "id": 1102
+            },
+            {
+              "id": 1100
+            },
+            {
+              "id": 2018
+            },
+            {
+              "id": 2040
+            },
+            {
+              "id": 2019
+            },
+            {
+              "id": 100
+            }
+          ]
+        },
+        {
+          "uniqueId": 9,
+          "name": "Skeleton B",
+          "deck": "enemy",
+          "hp": 1007,
+          "serverMod": {
+            "tdRate": 1200,
+            "tdAttackRate": 1200,
+            "starRate": 0
+          },
+          "enemyScript": {},
+          "classPassive": {
+            "classPassive": [],
+            "addPassive": [],
+            "appendPassiveSkillIds": [],
+            "appendPassiveSkillLvs": []
+          },
+          "svt": {
+            "id": 9930100,
+            "className": "saber",
+            "attribute": "human"
+          },
+          "traits": [
+            {
+              "id": 5000
+            },
+            {
+              "id": 5010
+            },
+            {
+              "id": 202
+            },
+            {
+              "id": 1002
+            },
+            {
+              "id": 1102
+            },
+            {
+              "id": 1100
+            },
+            {
+              "id": 2018
+            },
+            {
+              "id": 2040
+            },
+            {
+              "id": 2019
+            },
+            {
+              "id": 100
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "saber": {
+    "saber": 1000,
+    "archer": 500
+  },
+  "berserker": {
+    "saber": 1500,
+    "archer": 1500
+  }
+}

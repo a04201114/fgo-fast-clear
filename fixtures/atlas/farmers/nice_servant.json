@@ -1,0 +1,681 @@
+[
+  {
+    "id": 701600,
+    "collectionNo": 58,
+    "name": "タマモキャット",
+    "className": "berserker",
+    "attribute": "earth",
+    "atkGrowth": [
+      1504,
+      1646,
+      1797,
+      1947,
+      2098,
+      2241,
+      2391,
+      2534,
+      2677,
+      2820,
+      2955,
+      3091,
+      3226,
+      3361,
+      3489,
+      3610,
+      3738,
+      3850,
+      3971,
+      4076,
+      4189,
+      4287,
+      4384,
+      4482,
+      4565,
+      4655,
+      4730,
+      4806,
+      4873,
+      4941,
+      4994,
+      5046,
+      5091,
+      5137,
+      5174,
+      5204,
+      5227,
+      5242,
+      5257,
+      5265,
+      5272,
+      5280,
+      5287,
+      5295,
+      5317,
+      5347,
+      5385,
+      5430,
+      5475,
+      5528,
+      5580,
+      5648,
+      5716,
+      5791,
+      5866,
+      5957,
+      6039,
+      6137,
+      6235,
+      6333,
+      6445,
+      6551,
+      6671,
+      6784,
+      6912,
+      7032,
+      7160,
+      7295,
+      7431,
+      7566,
+      7702,
+      7845,
+      7987,
+      8130,
+      8281,
+      8424,
+      8574,
+      8725,
+      8875,
+      9026,
+      9116,
+      9214,
+      9304,
+      9402,
+      9499,
+      9590,
+      9687,
+      9785,
+      9875,
+      9973,
+      10071,
+      10161,
+      10259,
+      10357,
+      10447,
+      10545,
+      10643,
+      10733,
+      10831,
+      10929,
+      11019,
+      11117,
+      11214,
+      11305,
+      11402,
+      11500,
+      11591,
+      11688,
+      11786,
+      11876,
+      11974,
+      12072,
+      12162,
+      12260,
+      12358,
+      12448,
+      12546,
+      12644,
+      12734,
+      12832
+    ],
+    "limits": [
+      {
+        "limitCount": 0,
+        "lvMax": 40
+      },
+      {
+        "limitCount": 1,
+        "lvMax": 50
+      },
+      {
+        "limitCount": 2,
+        "lvMax": 60
+      },
+      {
+        "limitCount": 3,
+        "lvMax": 70
+      },
+      {
+        "limitCount": 4,
+        "lvMax": 80
+      }
+    ],
+    "noblePhantasms": [
+      {
+        "id": 701601,
+        "card": "3",
+        "npDistribution": [
+          6,
+          13,
+          20,
+          26,
+          35
+        ],
+        "npGain": {
+          "np": [
+            71,
+            71,
+            71,
+            71,
+            71
+          ],
+          "defence": [
+            500,
+            500,
+            500,
+            500,
+            500
+          ]
+        },
+        "functions": [
+          {
+            "funcType": "damageNp",
+            "funcTargetType": "enemyAll",
+            "functvals": [],
+            "funcquestTvals": [],
+            "svals": [
+              {
+                "Rate": 1000,
+                "Value": 6000
+              },
+              {
+                "Rate": 1000,
+                "Value": 8000
+              },
+              {
+                "Rate": 1000,
+                "Value": 9000
+              },
+              {
+                "Rate": 1000,
+                "Value": 9500
+              },
+              {
+                "Rate": 1000,
+                "Value": 10000
+              }
+            ],
+            "buffs": []
+          },
+          {
+            "funcType": "addStateShort",
+            "funcTargetType": "self",
+            "functvals": [],
+            "funcquestTvals": [],
+            "svals": [
+              {
+                "Rate": 1000,
+                "Value": 2000
+              },
+              {
+                "Rate": 1000,
+                "Value": 2000
+              },
+              {
+                "Rate": 1000,
+                "Value": 2000
+              },
+              {
+                "Rate": 1000,
+                "Value": 2000
+              },
+              {
+                "Rate": 1000,
+                "Value": 2000
+              }
+            ],
+            "buffs": [
+              {
+                "type": "regainHp",
+                "ckSelfIndv": [],
+                "ckOpIndv": []
+              }
+            ]
+          },
+          {
+            "funcType": "addState",
+            "funcTargetType": "self",
+            "functvals": [],
+            "funcquestTvals": [],
+            "svals": [
+              {
+                "Rate": 5000
+              },
+              {
+                "Rate": 5000
+              },
+              {
+                "Rate": 5000
+              },
+              {
+                "Rate": 5000
+              },
+              {
+                "Rate": 5000
+              }
+            ],
+            "buffs": [
+              {
+                "type": "donotAct",
+                "ckSelfIndv": [],
+                "ckOpIndv": []
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": 701602,
+        "card": "3",
+        "npDistribution": [
+          6,
+          13,
+          20,
+          26,
+          35
+        ],
+        "npGain": {
+          "np": [
+            71,
+            71,
+            71,
+            71,
+            71
+          ],
+          "defence": [
+            500,
+            500,
+            500,
+            500,
+            500
+          ]
+        },
+        "functions": [
+          {
+            "funcType": "damageNp",
+            "funcTargetType": "enemyAll",
+            "functvals": [],
+            "funcquestTvals": [],
+            "svals": [
+              {
+                "Rate": 1000,
+                "Value": 8000
+              },
+              {
+                "Rate": 1000,
+                "Value": 10000
+              },
+              {
+                "Rate": 1000,
+                "Value": 11000
+              },
+              {
+                "Rate": 1000,
+                "Value": 11500
+              },
+              {
+                "Rate": 1000,
+                "Value": 12000
+              }
+            ],
+            "buffs": []
+          },
+          {
+            "funcType": "addStateShort",
+            "funcTargetType": "self",
+            "functvals": [],
+            "funcquestTvals": [],
+            "svals": [
+              {
+                "Rate": 1000,
+                "Value": 3000
+              },
+              {
+                "Rate": 1000,
+                "Value": 3000
+              },
+              {
+                "Rate": 1000,
+                "Value": 3000
+              },
+              {
+                "Rate": 1000,
+                "Value": 3000
+              },
+              {
+                "Rate": 1000,
+                "Value": 3000
+              }
+            ],
+            "buffs": [
+              {
+                "type": "regainHp",
+                "ckSelfIndv": [],
+                "ckOpIndv": []
+              }
+            ]
+          },
+          {
+            "funcType": "addState",
+            "funcTargetType": "self",
+            "functvals": [],
+            "funcquestTvals": [],
+            "svals": [
+              {
+                "Rate": 5000
+              },
+              {
+                "Rate": 5000
+              },
+              {
+                "Rate": 5000
+              },
+              {
+                "Rate": 5000
+              },
+              {
+                "Rate": 5000
+              }
+            ],
+            "buffs": [
+              {
+                "type": "donotAct",
+                "ckSelfIndv": [],
+                "ckOpIndv": []
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": 203200,
+    "collectionNo": 216,
+    "name": "ジャンヌ・ダルク",
+    "className": "archer",
+    "attribute": "human",
+    "atkGrowth": [
+      1626,
+      1723,
+      1821,
+      1919,
+      2017,
+      2124,
+      2222,
+      2320,
+      2418,
+      2524,
+      2622,
+      2720,
+      2818,
+      2925,
+      3023,
+      3121,
+      3218,
+      3325,
+      3423,
+      3521,
+      3619,
+      3717,
+      3824,
+      3921,
+      4019,
+      4117,
+      4224,
+      4322,
+      4420,
+      4518,
+      4624,
+      4722,
+      4820,
+      4918,
+      5025,
+      5123,
+      5221,
+      5319,
+      5416,
+      5523,
+      5621,
+      5719,
+      5817,
+      5924,
+      6022,
+      6119,
+      6217,
+      6324,
+      6422,
+      6520,
+      6618,
+      6725,
+      6823,
+      6920,
+      7018,
+      7116,
+      7223,
+      7321,
+      7419,
+      7517,
+      7623,
+      7721,
+      7819,
+      7917,
+      8024,
+      8122,
+      8220,
+      8318,
+      8424,
+      8522,
+      8620,
+      8718,
+      8816,
+      8923,
+      9021,
+      9118,
+      9216,
+      9323,
+      9421,
+      9519,
+      9617,
+      9724,
+      9821,
+      9919,
+      10017,
+      10124,
+      10222,
+      10320,
+      10418,
+      10525,
+      10622,
+      10720,
+      10818,
+      10916,
+      11023,
+      11121,
+      11219,
+      11317,
+      11423,
+      11521,
+      11619,
+      11717,
+      11824,
+      11922,
+      12020,
+      12117,
+      12224,
+      12322,
+      12420,
+      12518,
+      12616,
+      12723,
+      12820,
+      12918,
+      13016,
+      13123,
+      13221,
+      13319,
+      13417,
+      13523
+    ],
+    "limits": [
+      {
+        "limitCount": 0,
+        "lvMax": 50
+      },
+      {
+        "limitCount": 1,
+        "lvMax": 60
+      },
+      {
+        "limitCount": 2,
+        "lvMax": 70
+      },
+      {
+        "limitCount": 3,
+        "lvMax": 80
+      },
+      {
+        "limitCount": 4,
+        "lvMax": 90
+      }
+    ],
+    "noblePhantasms": [
+      {
+        "id": 203201,
+        "card": "1",
+        "npDistribution": [
+          10,
+          20,
+          30,
+          40
+        ],
+        "npGain": {
+          "np": [
+            68,
+            68,
+            68,
+            68,
+            68
+          ],
+          "defence": [
+            300,
+            300,
+            300,
+            300,
+            300
+          ]
+        },
+        "functions": [
+          {
+            "funcType": "damageNp",
+            "funcTargetType": "enemyAll",
+            "functvals": [],
+            "funcquestTvals": [],
+            "svals": [
+              {
+                "Rate": 1000,
+                "Value": 4500
+              },
+              {
+                "Rate": 1000,
+                "Value": 6000
+              },
+              {
+                "Rate": 1000,
+                "Value": 6750
+              },
+              {
+                "Rate": 1000,
+                "Value": 7125
+              },
+              {
+                "Rate": 1000,
+                "Value": 7500
+              }
+            ],
+            "buffs": []
+          },
+          {
+            "funcType": "addStateShort",
+            "funcTargetType": "self",
+            "functvals": [],
+            "funcquestTvals": [],
+            "svals": [
+              {
+                "Rate": 1000,
+                "Value": 10
+              },
+              {
+                "Rate": 1000,
+                "Value": 10
+              },
+              {
+                "Rate": 1000,
+                "Value": 10
+              },
+              {
+                "Rate": 1000,
+                "Value": 10
+              },
+              {
+                "Rate": 1000,
+                "Value": 10
+              }
+            ],
+            "buffs": [
+              {
+                "type": "regainStar",
+                "ckSelfIndv": [],
+                "ckOpIndv": []
+              }
+            ]
+          },
+          {
+            "funcType": "addStateShort",
+            "funcTargetType": "ptAll",
+            "functvals": [],
+            "funcquestTvals": [],
+            "svals": [
+              {
+                "Rate": 1000,
+                "Value": 100
+              },
+              {
+                "Rate": 1000,
+                "Value": 100
+              },
+              {
+                "Rate": 1000,
+                "Value": 100
+              },
+              {
+                "Rate": 1000,
+                "Value": 100
+              },
+              {
+                "Rate": 1000,
+                "Value": 100
+              }
+            ],
+            "buffs": [
+              {
+                "type": "upCriticalrate",
+                "ckSelfIndv": [],
+                "ckOpIndv": []
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]

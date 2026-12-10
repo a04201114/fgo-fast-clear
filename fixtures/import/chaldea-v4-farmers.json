@@ -1,0 +1,36 @@
+{
+  "version": 4,
+  "curUserKey": 0,
+  "users": [{
+    "name": "Example Box",
+    "region": "JP",
+    "servants": {
+      "58": {
+        "cur": {
+          "favorite": true,
+          "ascension": 4,
+          "npLv": 1,
+          "grail": 0,
+          "skills": [6, 6, 6],
+          "appendSkills": [0, 0, 0, 0, 0],
+          "fouAtk3": 0,
+          "fouAtk": 0,
+          "fouAtk5": 0
+        }
+      },
+      "216": {
+        "cur": {
+          "favorite": true,
+          "ascension": 4,
+          "npLv": 1,
+          "grail": 0,
+          "skills": [1, 1, 1],
+          "fouAtk3": 20
+        }
+      }
+    },
+    "craftEssences": {},
+    "items": {},
+    "mysticCodes": {}
+  }]
+}

@@ -1,0 +1,85 @@
+{
+  "version": 4,
+  "curUserKey": 1,
+  "users": [
+    {
+      "id": "other",
+      "region": "JP"
+    },
+    {
+      "id": "fixture-local",
+      "region": "NA",
+      "servants": {
+        "7": {
+          "cur": {
+            "favorite": true,
+            "npLv": 2,
+            "ascension": 0,
+            "grail": 0,
+            "skills": [
+              1,
+              6,
+              10
+            ],
+            "appendSkills": [
+              0,
+              2,
+              3,
+              4,
+              5
+            ],
+            "fouAtk3": 20,
+            "fouAtk": 0,
+            "fouAtk5": 0
+          }
+        },
+        "9": {
+          "cur": {
+            "favorite": false,
+            "npLv": 5
+          }
+        },
+        "10000701": {
+          "cur": {
+            "favorite": true,
+            "npLv": 1,
+            "appendSkills": [
+              1
+            ]
+          }
+        }
+      },
+      "dupServantMapping": {
+        "10000701": 7
+      },
+      "craftEssences": {
+        "8": {
+          "status": 2,
+          "lv": 3,
+          "limitCount": 0
+        },
+        "14": {
+          "status": 1,
+          "lv": 1,
+          "limitCount": 0
+        }
+      },
+      "items": {
+        "6001": "0"
+      },
+      "mysticCodes": {
+        "1": 2
+      },
+      "plans": [
+        {
+          "servants": {
+            "7": {
+              "favorite": true,
+              "npLv": 5
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

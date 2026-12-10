@@ -1,0 +1,22 @@
+{
+  "JP": {
+    "hash": "fixture-jp",
+    "timestamp": 1700000000
+  },
+  "NA": {
+    "hash": "fixture-na",
+    "timestamp": 1700000001
+  },
+  "TW": {
+    "hash": "fixture-tw",
+    "timestamp": 1700000002
+  },
+  "CN": {
+    "hash": "fixture-cn",
+    "timestamp": 1700000003
+  },
+  "KR": {
+    "hash": "fixture-kr",
+    "timestamp": 1700000004
+  }
+}

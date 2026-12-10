@@ -1,0 +1,10 @@
+[package]
+name = "fgo-constraints"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+fgo-domain.workspace = true

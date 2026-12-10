@@ -1,0 +1,128 @@
+{
+  "response": [
+    {
+      "nid": "toplogin",
+      "resCode": "00"
+    }
+  ],
+  "cache": {
+    "replaced": {
+      "userSvt": [
+        {
+          "id": "9000000001",
+          "svtId": "101",
+          "lv": 1,
+          "limitCount": 0,
+          "adjustAtk": "0",
+          "treasureDeviceLv1": "1",
+          "skillLv1": "0",
+          "skillLv2": 4
+        },
+        {
+          "id": 42,
+          "svtId": 101,
+          "lv": 1,
+          "limitCount": 2
+        },
+        {
+          "id": "43",
+          "svtId": "900",
+          "lv": "1",
+          "limitCount": 4
+        },
+        {
+          "id": 45,
+          "svtId": 9701200,
+          "lv": 1
+        }
+      ],
+      "userSvtStorage": [
+        {
+          "id": "44",
+          "svtId": 900,
+          "lv": 2,
+          "limitCount": 0
+        }
+      ],
+      "userSvtAppendPassiveSkill": [
+        {
+          "svtId": "101",
+          "unlockNums": [
+            "100",
+            101,
+            102,
+            "103"
+          ]
+        }
+      ],
+      "userSvtAppendPassiveSkillLv": [
+        {
+          "userSvtId": "9000000001",
+          "appendPassiveSkillNums": [
+            "100",
+            102
+          ],
+          "appendPassiveSkillLvs": [
+            "7",
+            8
+          ]
+        }
+      ],
+      "userItem": [
+        {
+          "itemId": "6001",
+          "num": 5
+        }
+      ],
+      "userEquip": [
+        {
+          "id": 994,
+          "equipId": 1,
+          "lv": 1
+        }
+      ]
+    },
+    "updated": {
+      "userSvt": [
+        {
+          "id": 9000000001,
+          "lv": "2",
+          "skillLv2": "6"
+        }
+      ],
+      "userSvtStorage": [
+        {
+          "id": "42",
+          "lv": "4"
+        },
+        {
+          "id": "44",
+          "limitCount": 4
+        }
+      ],
+      "userSvtAppendPassiveSkillLv": [
+        {
+          "userSvtId": 9000000001,
+          "appendPassiveSkillNums": [
+            "104"
+          ],
+          "appendPassiveSkillLvs": [
+            "9"
+          ]
+        }
+      ],
+      "userItem": [
+        {
+          "itemId": 6001,
+          "num": "0"
+        }
+      ],
+      "userEquip": [
+        {
+          "id": "994",
+          "lv": "3"
+        }
+      ]
+    }
+  }
+}

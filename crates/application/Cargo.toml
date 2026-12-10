@@ -1,0 +1,27 @@
+[package]
+name = "fgo-application"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+anyhow.workspace = true
+fgo-domain.workspace = true
+fgo-storage.workspace = true
+fgo-catalog.workspace = true
+fgo-quest.workspace = true
+fgo-importer.workspace = true
+fgo-simulator.workspace = true
+
+fgo-constraints.workspace = true
+fgo-solver.workspace = true
+fgo-advisor.workspace = true
+fgo-fga-export.workspace = true
+fgo-local-bridge.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+rayon.workspace = true
+rustls.workspace = true
+rusqlite.workspace = true

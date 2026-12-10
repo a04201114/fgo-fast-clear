@@ -1,0 +1,114 @@
+[
+  {
+    "id": 500,
+    "eventId": 44,
+    "name": "Festival",
+    "spots": [
+      {
+        "id": 1,
+        "quests": [
+          {
+            "id": 9001,
+            "name": "Quest 9001",
+            "warId": 500,
+            "consumeType": "ap",
+            "consume": 20,
+            "openedAt": 100,
+            "closedAt": 1000000,
+            "phases": [
+              1
+            ],
+            "releaseConditions": [],
+            "releaseOverwrites": []
+          },
+          {
+            "id": 9002,
+            "name": "Quest 9002",
+            "warId": 500,
+            "consumeType": "ap",
+            "consume": 20,
+            "openedAt": 100,
+            "closedAt": 1000000,
+            "phases": [
+              1
+            ],
+            "releaseConditions": [
+              {
+                "type": "questClear",
+                "targetId": 9001,
+                "value": 1
+              }
+            ],
+            "releaseOverwrites": []
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": 1002,
+    "eventId": 0,
+    "name": "Daily Quests",
+    "spots": [
+      {
+        "id": 2,
+        "quests": [
+          {
+            "id": 9010,
+            "name": "Quest 9010",
+            "warId": 1002,
+            "consumeType": "ap",
+            "consume": 20,
+            "openedAt": 100,
+            "closedAt": 1000000,
+            "phases": [
+              1
+            ],
+            "releaseConditions": [
+              {
+                "type": "weekdays",
+                "targetId": 4,
+                "value": 0
+              }
+            ],
+            "releaseOverwrites": []
+          },
+          {
+            "id": 9011,
+            "name": "Quest 9011",
+            "warId": 1002,
+            "consumeType": "ap",
+            "consume": 20,
+            "openedAt": 100,
+            "closedAt": 1000000,
+            "phases": [
+              1
+            ],
+            "releaseConditions": [
+              {
+                "type": "weekdays",
+                "targetId": 2,
+                "value": 0
+              }
+            ],
+            "releaseOverwrites": []
+          },
+          {
+            "id": 9012,
+            "name": "Quest 9012",
+            "warId": 1002,
+            "consumeType": "ap",
+            "consume": 20,
+            "openedAt": 100,
+            "closedAt": 1000000,
+            "phases": [
+              1
+            ],
+            "releaseConditions": [],
+            "releaseOverwrites": []
+          }
+        ]
+      }
+    ]
+  }
+]

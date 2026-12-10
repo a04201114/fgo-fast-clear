@@ -1,0 +1,240 @@
+{
+  "id": 93000001,
+  "name": "屋敷跡",
+  "warId": 100,
+  "consumeType": "ap",
+  "consume": 3,
+  "openedAt": 946652400,
+  "closedAt": 1893423600,
+  "phases": [
+    1,
+    2,
+    3
+  ],
+  "releaseConditions": [
+    {
+      "type": "questClear",
+      "targetId": 1000001,
+      "value": 0,
+      "closedMessage": ""
+    }
+  ],
+  "releaseOverwrites": [],
+  "phase": 3,
+  "enemyHash": "1_0301_2a84655",
+  "drops": [
+    {
+      "type": "servant",
+      "objectId": 9701200,
+      "num": 1,
+      "dropCount": 33384,
+      "runs": 223942,
+      "dropExpected": 0.14907431388484518,
+      "dropVariance": 0.14239153663361478
+    },
+    {
+      "type": "item",
+      "objectId": 1,
+      "num": 10000,
+      "dropCount": 134662,
+      "runs": 223942,
+      "dropExpected": 0.6013253431692135,
+      "dropVariance": 0.48130680240843515
+    },
+    {
+      "type": "item",
+      "objectId": 6001,
+      "num": 1,
+      "dropCount": 38316,
+      "runs": 223942,
+      "dropExpected": 0.1710978735565459,
+      "dropVariance": 0.15899819093782463
+    },
+    {
+      "type": "item",
+      "objectId": 6516,
+      "num": 1,
+      "dropCount": 19817,
+      "runs": 223942,
+      "dropExpected": 0.08849166301988907,
+      "dropVariance": 0.08508205605018669
+    }
+  ],
+  "stages": [
+    {
+      "wave": 1,
+      "enemies": [
+        {
+          "uniqueId": 7,
+          "name": "スケルトン",
+          "deck": "enemy",
+          "hp": 808,
+          "serverMod": {
+            "tdRate": 1200,
+            "tdAttackRate": 1200,
+            "starRate": 0
+          },
+          "enemyScript": {},
+          "classPassive": {
+            "classPassive": [],
+            "addPassive": [],
+            "appendPassiveSkillIds": [],
+            "appendPassiveSkillLvs": []
+          },
+          "svt": {
+            "id": 9930100,
+            "className": "saber",
+            "attribute": "human"
+          },
+          "traits": [
+            {
+              "id": 5000
+            },
+            {
+              "id": 5010
+            },
+            {
+              "id": 202
+            },
+            {
+              "id": 1002
+            },
+            {
+              "id": 1102
+            },
+            {
+              "id": 1100
+            },
+            {
+              "id": 2018
+            },
+            {
+              "id": 2040
+            },
+            {
+              "id": 2019
+            },
+            {
+              "id": 100
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "wave": 2,
+      "enemies": [
+        {
+          "uniqueId": 8,
+          "name": "スケルトンＡ",
+          "deck": "enemy",
+          "hp": 808,
+          "serverMod": {
+            "tdRate": 1200,
+            "tdAttackRate": 1200,
+            "starRate": 0
+          },
+          "enemyScript": {},
+          "classPassive": {
+            "classPassive": [],
+            "addPassive": [],
+            "appendPassiveSkillIds": [],
+            "appendPassiveSkillLvs": []
+          },
+          "svt": {
+            "id": 9930100,
+            "className": "saber",
+            "attribute": "human"
+          },
+          "traits": [
+            {
+              "id": 5000
+            },
+            {
+              "id": 5010
+            },
+            {
+              "id": 202
+            },
+            {
+              "id": 1002
+            },
+            {
+              "id": 1102
+            },
+            {
+              "id": 1100
+            },
+            {
+              "id": 2018
+            },
+            {
+              "id": 2040
+            },
+            {
+              "id": 2019
+            },
+            {
+              "id": 100
+            }
+          ]
+        },
+        {
+          "uniqueId": 9,
+          "name": "スケルトンＢ",
+          "deck": "enemy",
+          "hp": 1007,
+          "serverMod": {
+            "tdRate": 1200,
+            "tdAttackRate": 1200,
+            "starRate": 0
+          },
+          "enemyScript": {},
+          "classPassive": {
+            "classPassive": [],
+            "addPassive": [],
+            "appendPassiveSkillIds": [],
+            "appendPassiveSkillLvs": []
+          },
+          "svt": {
+            "id": 9930100,
+            "className": "saber",
+            "attribute": "human"
+          },
+          "traits": [
+            {
+              "id": 5000
+            },
+            {
+              "id": 5010
+            },
+            {
+              "id": 202
+            },
+            {
+              "id": 1002
+            },
+            {
+              "id": 1102
+            },
+            {
+              "id": 1100
+            },
+            {
+              "id": 2018
+            },
+            {
+              "id": 2040
+            },
+            {
+              "id": 2019
+            },
+            {
+              "id": 100
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

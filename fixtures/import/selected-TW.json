@@ -1,0 +1,40 @@
+{
+  "region": "TW",
+  "response": [
+    {
+      "nid": "toplogin",
+      "resCode": "00"
+    }
+  ],
+  "cache": {
+    "replaced": {
+      "userGame": [
+        {
+          "qp": 2
+        }
+      ],
+      "userSvt": [
+        {
+          "id": 3,
+          "svtId": 101,
+          "lv": 1,
+          "limitCount": 0,
+          "treasureDeviceLv1": 1,
+          "adjustAtk": 0
+        }
+      ],
+      "userSvtCoin": [
+        {
+          "svtId": 101,
+          "num": 120
+        }
+      ],
+      "userItem": [
+        {
+          "itemId": 6001,
+          "num": 0
+        }
+      ]
+    }
+  }
+}

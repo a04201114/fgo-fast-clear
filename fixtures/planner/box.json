@@ -1,0 +1,185 @@
+{
+  "servants": [
+    {
+      "copy": "s1",
+      "id": 101,
+      "level": 1,
+      "ascension": 0,
+      "np_level": 1,
+      "fou_atk": 0,
+      "grails": 0,
+      "skills": [
+        1,
+        1,
+        1
+      ],
+      "appends": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "copy": "s2",
+      "id": 102,
+      "level": 1,
+      "ascension": 0,
+      "np_level": 1,
+      "fou_atk": 0,
+      "grails": 0,
+      "skills": [
+        1,
+        1,
+        1
+      ],
+      "appends": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "copy": "s3",
+      "id": 103,
+      "level": 1,
+      "ascension": 0,
+      "np_level": 1,
+      "fou_atk": 0,
+      "grails": 0,
+      "skills": [
+        1,
+        1,
+        1
+      ],
+      "appends": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "copy": "s4",
+      "id": 104,
+      "level": 1,
+      "ascension": 0,
+      "np_level": 1,
+      "fou_atk": 0,
+      "grails": 0,
+      "skills": [
+        1,
+        1,
+        1
+      ],
+      "appends": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "copy": "s5",
+      "id": 105,
+      "level": 1,
+      "ascension": 0,
+      "np_level": 1,
+      "fou_atk": 0,
+      "grails": 0,
+      "skills": [
+        1,
+        1,
+        1
+      ],
+      "appends": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "copy": "s6",
+      "id": 106,
+      "level": 1,
+      "ascension": 0,
+      "np_level": 1,
+      "fou_atk": 0,
+      "grails": 0,
+      "skills": [
+        1,
+        1,
+        1
+      ],
+      "appends": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    }
+  ],
+  "equips": [
+    {
+      "copy": "e1",
+      "id": 900,
+      "level": 1,
+      "limit_count": 4
+    },
+    {
+      "copy": "e2",
+      "id": 900,
+      "level": 1,
+      "limit_count": 4
+    },
+    {
+      "copy": "e3",
+      "id": 900,
+      "level": 1,
+      "limit_count": 4
+    },
+    {
+      "copy": "e4",
+      "id": 900,
+      "level": 1,
+      "limit_count": 4
+    },
+    {
+      "copy": "e5",
+      "id": 900,
+      "level": 1,
+      "limit_count": 4
+    },
+    {
+      "copy": "e6",
+      "id": 900,
+      "level": 1,
+      "limit_count": 4
+    },
+    {
+      "copy": "e7",
+      "id": 901,
+      "level": 1,
+      "limit_count": 4
+    }
+  ],
+  "items": {
+    "1": 50000,
+    "6001": 0,
+    "6999": 0
+  },
+  "coins": {
+    "101": 0
+  },
+  "mystic_codes": {
+    "20": 1
+  }
+}

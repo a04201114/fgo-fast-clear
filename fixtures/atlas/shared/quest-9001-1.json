@@ -1,0 +1,146 @@
+{
+  "id": 9001,
+  "name": "Quest 9001",
+  "warId": 500,
+  "consumeType": "ap",
+  "consume": 20,
+  "openedAt": 100,
+  "closedAt": 1000000,
+  "phases": [
+    1
+  ],
+  "releaseConditions": [],
+  "releaseOverwrites": [],
+  "phase": 1,
+  "enemyHash": "synthetic",
+  "stages": [
+    {
+      "wave": 1,
+      "enemies": [
+        {
+          "uniqueId": 11,
+          "name": "Synthetic enemy 11",
+          "deck": "enemy",
+          "svt": {
+            "id": 9930100,
+            "className": "saber",
+            "attribute": "human"
+          },
+          "hp": 101,
+          "traits": [
+            {
+              "id": 1002,
+              "name": "undead"
+            }
+          ],
+          "serverMod": {
+            "tdRate": 900,
+            "tdAttackRate": 500,
+            "starRate": 0
+          },
+          "enemyScript": {},
+          "classPassive": {
+            "classPassive": [],
+            "appendPassiveSkillIds": []
+          }
+        },
+        {
+          "uniqueId": 12,
+          "name": "Synthetic enemy 12",
+          "deck": "enemy",
+          "svt": {
+            "id": 9930100,
+            "className": "saber",
+            "attribute": "human"
+          },
+          "hp": 102,
+          "traits": [
+            {
+              "id": 1002,
+              "name": "undead"
+            }
+          ],
+          "serverMod": {
+            "tdRate": 1000,
+            "tdAttackRate": 500,
+            "starRate": 0
+          },
+          "enemyScript": {},
+          "classPassive": {
+            "classPassive": [],
+            "appendPassiveSkillIds": []
+          }
+        },
+        {
+          "uniqueId": 13,
+          "name": "Synthetic enemy 13",
+          "deck": "enemy",
+          "svt": {
+            "id": 9930100,
+            "className": "saber",
+            "attribute": "human"
+          },
+          "hp": 208,
+          "traits": [
+            {
+              "id": 1002,
+              "name": "undead"
+            }
+          ],
+          "serverMod": {
+            "tdRate": 800,
+            "tdAttackRate": 500,
+            "starRate": 0
+          },
+          "enemyScript": {},
+          "classPassive": {
+            "classPassive": [],
+            "appendPassiveSkillIds": []
+          }
+        }
+      ]
+    }
+  ],
+  "drops": [
+    {
+      "type": "item",
+      "objectId": 6001,
+      "num": 3,
+      "dropCount": 4,
+      "runs": 10,
+      "dropExpected": 0.4
+    },
+    {
+      "type": "item",
+      "objectId": 6001,
+      "num": 2,
+      "dropCount": 1,
+      "runs": 5,
+      "dropExpected": 0.2
+    },
+    {
+      "type": "item",
+      "objectId": 6002,
+      "num": 2,
+      "dropCount": 0,
+      "runs": 10,
+      "dropExpected": 0
+    },
+    {
+      "type": "item",
+      "objectId": 6003,
+      "num": 1,
+      "dropCount": 0,
+      "runs": 0,
+      "dropExpected": 0
+    },
+    {
+      "type": "servant",
+      "objectId": 6001,
+      "num": 100,
+      "dropCount": 10,
+      "runs": 10,
+      "dropExpected": 1
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+[
+  {
+    "id": 44,
+    "name": "Fixture festival",
+    "startedAt": 100,
+    "endedAt": 1000000,
+    "warIds": [
+      500
+    ]
+  }
+]

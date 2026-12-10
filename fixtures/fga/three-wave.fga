@@ -1,0 +1,17 @@
+{
+  "autoskill_name": "Three waves",
+  "autoskill_cmd": "a(2[Ch2A])j1x31t24,#,bM5,#,i[Ch3C]n16",
+  "autoskill_notes": "Requires 1 face card(s)",
+  "autoskill_party": "-1",
+  "raid_delay_seconds": "3",
+  "shuffle_cards_wave": 3,
+  "card_priority": "WB, WA, WQ, B, A, Q, RB, RA, RQ\nWB, WA, WQ, B, A, Q, RB, RA, RQ\nWB, WA, WQ, B, A, Q, RB, RA, RQ",
+  "support_pref_servant_list": [
+    "Caster.png"
+  ],
+  "support_pref_ce_list": [
+    "Bella Lisa.png"
+  ],
+  "support_pref_ce_mlb": true,
+  "battle_config_server": "En"
+}
