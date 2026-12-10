@@ -41,9 +41,10 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           cmdline-tools-version: '12266719'
+          packages: 'platform-tools'
       - name: Install pinned Android SDK and NDK
         run: |
-          sdkmanager 'platform-tools' 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;28.2.13676358'
+          sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;28.2.13676358'
           echo "NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
       - name: Build the production frontend and test privacy handling
         working-directory: apps/desktop
