@@ -88,13 +88,18 @@ pub(crate) async fn prepare_box(
         .map(|s| s.parse::<usize>())
         .transpose()
         .map_err(|_| "無效的帳號選擇")?;
-    let InvokeBody::Raw(raw) = request.body() else {
-        return Err("請重新選擇或貼上內容".into());
+    let raw = match request.body() {
+        InvokeBody::Raw(raw) => raw.as_slice(),
+        InvokeBody::Json(payload) => payload
+            .get("document")
+            .and_then(Value::as_str)
+            .ok_or("請重新選擇或貼上內容")?
+            .as_bytes(),
     };
     if raw.len() > LIMIT {
         return Err("檔案超過 128 MiB".into());
     }
-    let data = Zeroizing::new(raw.clone());
+    let data = Zeroizing::new(raw.to_vec());
     let drafts = drafts.inner().clone();
     using(&db, move |b| {
         let q = ImportSelection { region, profile: PROFILE.into(), format, user_index };

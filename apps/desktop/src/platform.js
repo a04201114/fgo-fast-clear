@@ -82,7 +82,12 @@ export async function prepare(bytes, region, format, account, id) {
     "x-fgo-draft": String(id),
   };
   if (account != null) headers["x-fgo-account"] = String(account);
-  return invoke("prepare_box", bytes, { headers });
+  // Android sends invokes through WebView.postMessage, which carries JSON.
+  // Keep the validated UTF-8 document in memory without expanding it into an array of numbers.
+  const payload = android
+    ? { document: new TextDecoder("utf-8", { fatal: true }).decode(bytes) }
+    : bytes;
+  return invoke("prepare_box", payload, { headers });
 }
 export async function saveFga(file, name) {
   let path;

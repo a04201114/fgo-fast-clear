@@ -660,7 +660,8 @@ function ExportPanel({ p, ctx, wave, jump }) {
           </button>
           {saved && <p className="success">✓ .fga 已寫入所選位置</p>}
           <p>
-            開啟 FGA → Battle Configs / Library → Import → 選擇剛儲存的 .fga 檔
+            開啟 FGA → Battle Configs / Library → Import → 選擇剛儲存的 .fga 檔。
+            Preview 請選 Import (Legacy JSON)。
           </p>
           {android && (
             <button disabled={!!busy} onClick={() => perform("share")}>

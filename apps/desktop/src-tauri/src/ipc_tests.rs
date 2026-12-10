@@ -77,15 +77,16 @@ fn private_paste_projects_only_training_and_never_echoes_invalid_data() {
     headers.insert("x-fgo-region", "NA".parse().unwrap());
     headers.insert("x-fgo-draft", "12".parse().unwrap());
     headers.insert("x-fgo-format", "toplogin".parse().unwrap());
-    let prepare = |v: &Value| {
-        wire(
-            &w,
-            "prepare_box",
-            tauri::ipc::InvokeBody::Raw(serde_json::to_vec(v).unwrap()),
-            headers.clone(),
-        )
+    let prepare = |v: &Value, android: bool| {
+        let body = if android {
+            tauri::ipc::InvokeBody::Json(json!({"document": v.to_string()}))
+        } else {
+            tauri::ipc::InvokeBody::Raw(serde_json::to_vec(v).unwrap())
+        };
+        wire(&w, "prepare_box", body, headers.clone())
     };
-    let summary = prepare(&raw).unwrap();
+    let summary = prepare(&raw, true).unwrap();
+    assert_eq!(summary, prepare(&raw, false).unwrap());
     assert_eq!(summary["servants"], 1);
     assert!(!summary.to_string().contains(marker));
     assert!(invoke(
@@ -105,7 +106,9 @@ fn private_paste_projects_only_training_and_never_echoes_invalid_data() {
     assert_eq!(p["origin"], "Toplogin");
     assert!(!p.to_string().contains(marker));
     raw["cache"]["replaced"]["userSvt"][0]["lv"] = json!(marker);
-    assert!(!prepare(&raw).unwrap_err().to_string().contains(marker));
+    for android in [true, false] {
+        assert!(!prepare(&raw, android).unwrap_err().to_string().contains(marker));
+    }
     drop(w);
     drop(app);
     for suffix in ["", "-wal", "-shm", "-journal"] {
