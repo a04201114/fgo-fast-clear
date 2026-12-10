@@ -30,11 +30,14 @@ pub struct Rules {
     pub mode: Mode,
     /// Estimated ordinary card damage against one targeted enemy. A nonzero hit is always conditional.
     pub face_damage: u32,
+    /// With no measured card distribution, only certified zero-random clears have a known upper bound.
+    pub max_failure_percent: Option<u8>,
 }
 impl Rules {
     pub fn validate(&self) -> Result<()> {
         ensure!(
             self.event_slots <= 6
+                && self.max_failure_percent.is_none_or(|p| p <= 100)
                 && self.command_spells <= 3
                 && self.rear.keys().all(|n| (1..=3).contains(n)),
             "invalid constraint range"

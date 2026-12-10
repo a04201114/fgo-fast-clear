@@ -1,0 +1,8 @@
+*.jar binary
+*.deflate binary
+*.zlib binary
+*.gz binary
+*.png binary
+*.ico binary
+gradlew text eol=lf
+gradlew.bat text eol=crlf

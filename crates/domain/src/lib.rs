@@ -82,10 +82,24 @@ pub struct Named {
     pub id: Id,
     pub name: String,
 }
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct PortraitAssets {
+    #[serde(default)]
+    pub faces: PortraitFaces,
+}
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct PortraitFaces {
+    #[serde(default)]
+    pub ascension: BTreeMap<String, String>,
+    #[serde(default)]
+    pub equip: BTreeMap<String, String>,
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Servant {
     pub id: Id,
+    #[serde(default)]
+    pub extra_assets: PortraitAssets,
     pub collection_no: Id,
     pub name: String,
     pub class_name: String,
@@ -127,6 +141,8 @@ impl Servant {
 #[serde(rename_all = "camelCase")]
 pub struct Equip {
     pub id: Id,
+    #[serde(default)]
+    pub extra_assets: PortraitAssets,
     pub collection_no: Id,
     pub name: String,
     pub atk_growth: Vec<u32>,
@@ -256,6 +272,8 @@ pub struct Spot {
 #[serde(rename_all = "camelCase")]
 pub struct Quest {
     pub id: Id,
+    #[serde(default)]
+    pub recommend_lv: String,
     pub name: String,
     #[serde(default, rename = "type")]
     pub kind: String,

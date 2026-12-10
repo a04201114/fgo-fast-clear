@@ -18,8 +18,10 @@ fgo-constraints.workspace = true
 fgo-solver.workspace = true
 fgo-advisor.workspace = true
 fgo-fga-export.workspace = true
-fgo-local-bridge.workspace = true
 serde_json.workspace = true
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+fgo-local-bridge.workspace = true
 
 [dev-dependencies]
 rayon.workspace = true

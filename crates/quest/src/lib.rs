@@ -84,6 +84,12 @@ pub fn event_quests(game: &GameData, now: i64) -> Vec<Listing<'_>> {
 pub fn daily_quests(game: &GameData, now: i64) -> Vec<Listing<'_>> {
     open_quests(game, now, |w| w.id == 1002)
 }
+pub fn free_quests(game: &GameData, now: i64) -> Vec<Listing<'_>> {
+    open_quests(game, now, |w| w.event_id == 0 && w.id != 1002)
+        .into_iter()
+        .filter(|entry| entry.quest.kind == "free")
+        .collect()
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ratio {

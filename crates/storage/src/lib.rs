@@ -13,8 +13,9 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/003_animation_overrides.sql"),
     include_str!("../migrations/004_catalog_projection.sql"),
     include_str!("../migrations/005_saved_search.sql"),
+    include_str!("../migrations/006_phone_preferences.sql"),
 ];
-const CATALOG_PROJECTION: u32 = 4;
+const CATALOG_PROJECTION: u32 = 5;
 
 pub struct Store {
     db: Connection,
@@ -150,10 +151,42 @@ impl Store {
         )?;
         Ok(self.db.last_insert_rowid())
     }
+    pub fn phone_preferences<T: DeserializeOwned>(&self) -> Result<Option<T>> {
+        decode(
+            self.db
+                .query_row("SELECT data FROM phone_preferences WHERE id=1", [], |r| {
+                    r.get(0)
+                })
+                .optional()?,
+        )
+    }
+    pub fn set_phone_preferences(&self, value: &impl serde::Serialize) -> Result<()> {
+        self.db.execute("INSERT INTO phone_preferences(id,data) VALUES(1,?1) ON CONFLICT(id) DO UPDATE SET data=excluded.data", [serde_json::to_vec(value)?])?;
+        Ok(())
+    }
     pub fn player(&self, region: Region, profile: &str) -> Result<Option<PlayerSnapshot>> {
         Ok(self
             .latest_player(region, profile)?
             .map(|(_, player)| player))
+    }
+    pub fn save_player_if_current(
+        &self,
+        snapshot: &PlayerSnapshot,
+        expected: Option<i64>,
+    ) -> Result<i64> {
+        let transaction = rusqlite::Transaction::new_unchecked(
+            &self.db,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
+        let revision: Option<i64> = self.db.query_row(
+            "SELECT max(revision) FROM player_snapshots WHERE region=?1 AND profile=?2",
+            params![snapshot.region.code(), snapshot.profile],
+            |row| row.get(0),
+        )?;
+        ensure!(revision == expected, "Box changed; reopen import preview");
+        let revision = self.save_player(snapshot)?;
+        transaction.commit()?;
+        Ok(revision)
     }
     pub fn latest_player(
         &self,

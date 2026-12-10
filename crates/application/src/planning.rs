@@ -8,11 +8,13 @@ pub fn parse_fga(bytes: &[u8]) -> Result<FgaFile> {
     fgo_fga_export::decode_file(bytes)
 }
 pub use fgo_importer::{Format, ManualBox as Preset};
+#[cfg(not(target_os = "android"))]
 pub use fgo_local_bridge::{Availability as ImportAvailability, Bridge, Status as ImportStatus};
 use fgo_simulator::Encounter;
 pub use fgo_simulator::Replay;
-pub use fgo_solver::{Comparison, Near, Results, Search};
+pub use fgo_solver::{Comparison, Near, Results, Search, SearchControl};
 use serde::Deserialize;
+#[cfg(not(target_os = "android"))]
 use std::path::PathBuf;
 fn effective_rules(e: &Encounter<'_>, input: &Rules) -> Rules {
     let mut rules = input.clone();
@@ -75,6 +77,7 @@ pub struct ImportInput {
     pub bytes: Vec<u8>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg(not(target_os = "android"))]
 pub struct StartInput {
     pub selection: ImportSelection,
     #[serde(default)]
@@ -148,6 +151,7 @@ impl Backend {
                 request: &'a SearchInput,
                 result: &'a Results,
             }
+            q.search.control.check()?;
             self.store.save_search(
                 revision,
                 q.context.quest,
@@ -233,17 +237,22 @@ impl Backend {
         Ok(result)
     }
     pub fn import_selected(&self, q: &ImportSelection, bytes: &[u8]) -> Result<i64> {
-        let game = self.data(q.region)?;
-        let snapshot = fgo_importer::selected(bytes, q.format, &game, &q.profile, q.user_index)?;
+        let snapshot = self.project_box(q, bytes)?;
         self.store.save_player(&snapshot)
+    }
+    pub fn project_box(&self, q: &ImportSelection, bytes: &[u8]) -> Result<PlayerSnapshot> {
+        let game = self.data(q.region)?;
+        fgo_importer::selected(bytes, q.format, &game, &q.profile, q.user_index)
     }
 }
 pub fn parse_autoskill(command: &str) -> Result<Script> {
     fgo_fga_export::parse(command)
 }
+#[cfg(not(target_os = "android"))]
 pub fn import_availability() -> Result<ImportAvailability> {
     fgo_local_bridge::availability()
 }
+#[cfg(not(target_os = "android"))]
 pub fn start_importer(bridge: &mut Bridge, db: PathBuf, input: StartInput) -> Result<ImportStatus> {
     Backend::open(&db)?.data(input.selection.region)?;
     ensure!(

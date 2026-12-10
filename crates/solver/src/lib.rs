@@ -5,10 +5,47 @@ use fgo_simulator::{replay, Deficit, Encounter, Replay};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
+use std::time::{Duration, Instant};
+
+#[derive(Clone, Debug, Default)]
+pub struct SearchControl {
+    cancelled: Option<Arc<AtomicBool>>,
+    deadline: Option<Instant>,
+}
+
+impl SearchControl {
+    pub fn timed(cancelled: Arc<AtomicBool>, timeout: Duration) -> Self {
+        Self {
+            cancelled: Some(cancelled),
+            deadline: Some(Instant::now() + timeout),
+        }
+    }
+
+    pub fn check(&self) -> Result<()> {
+        ensure!(
+            !self
+                .cancelled
+                .as_ref()
+                .is_some_and(|c| c.load(Ordering::Relaxed)),
+            "search cancelled"
+        );
+        ensure!(
+            !self.deadline.is_some_and(|d| Instant::now() >= d),
+            "search timed out"
+        );
+        Ok(())
+    }
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Search {
+    #[serde(skip)]
+    pub control: SearchControl,
     /// Explicit alternatives for each of six slots, including null for an empty slot.
     pub positions: Option<[Vec<Option<Member>>; 6]>,
     pub parties: Vec<Party>,
@@ -27,6 +64,7 @@ pub struct Search {
 impl Default for Search {
     fn default() -> Self {
         Self {
+            control: SearchControl::default(),
             positions: None,
             parties: vec![],
             scripts: vec![],
@@ -83,6 +121,7 @@ fn lineup_key(p: &Party) -> String {
     serde_json::to_string(p).expect("serializable lineup")
 }
 struct Skeletons<'a> {
+    control: &'a SearchControl,
     positions: &'a [Vec<Option<Member>>; 6],
     events: [Vec<u8>; 6],
     min: u8,
@@ -106,6 +145,10 @@ impl Skeletons<'_> {
             return;
         }
         for (member, bonus) in self.positions[i].iter().zip(&self.events[i]) {
+            if self.control.check().is_err() {
+                out.limited = true;
+                return;
+            }
             if out.visited >= self.node_limit || out.parties.len() >= self.limit {
                 out.limited = true;
                 return;
@@ -144,6 +187,7 @@ fn parties(
     if !req.parties.is_empty() {
         let mut pool = Population::default();
         for party in &req.parties {
+            req.control.check()?;
             if minimum == maximum
                 && check(env.game, env.player, party, r)?.bonuses.event_slots != minimum
             {
@@ -163,6 +207,7 @@ fn parties(
     } else {
         let mut members: Vec<_> = req.supports.iter().cloned().map(Some).collect();
         for (copy, owned) in &env.player.servants {
+            req.control.check()?;
             if req.copies.as_ref().is_some_and(|set| !set.contains(copy)) {
                 continue;
             }
@@ -183,6 +228,7 @@ fn parties(
                     .map(|x| Some(x.clone()))
                     .chain([None])
                 {
+                    req.control.check()?;
                     members.push(Some(Member {
                         unit: Unit::Owned {
                             copy: copy.clone(),
@@ -234,6 +280,7 @@ fn parties(
     let mut flags: [Vec<u8>; 6] = Default::default();
     for (i, options) in positions.iter().enumerate() {
         for m in options {
+            req.control.check()?;
             let mut flag = 0;
             if let Some(member) = m.as_ref().filter(|_| minimum != 0) {
                 let load = member.load(env.player).context("unknown pool copy or CE")?;
@@ -268,6 +315,7 @@ fn parties(
     }
     if stock.len() + usize::from(support_event) >= usize::from(minimum) {
         Skeletons {
+            control: &req.control,
             positions,
             events: flags,
             min: minimum,
@@ -277,6 +325,7 @@ fn parties(
         }
         .collect(0, &mut party, 0, &mut out);
     }
+    req.control.check()?;
     Ok(out)
 }
 /// Upper bound, ignoring target, cooldown and formation restrictions. Unknown effects keep the skeleton.
@@ -343,6 +392,7 @@ fn insufficient_gauge(env: &Encounter<'_>, party: &Party, request: &Search, r: &
 }
 pub fn accepted(out: &Replay, r: &Rules) -> bool {
     out.cleared
+        && (r.max_failure_percent.is_none_or(|n| n == 100) || out.zero_random)
         && (r.mode == Mode::FaceCards
             || out.evidence.face_cards == 0 && out.evidence.uncertainties.is_empty())
 }
@@ -351,7 +401,18 @@ pub fn minimize(
     party: &Party,
     script: &Script,
     r: &Rules,
+    result: Replay,
+) -> (Script, Replay, Vec<Pruned>) {
+    minimize_controlled(env, party, script, r, result, &SearchControl::default())
+}
+
+fn minimize_controlled(
+    env: &Encounter<'_>,
+    party: &Party,
+    script: &Script,
+    r: &Rules,
     mut result: Replay,
+    control: &SearchControl,
 ) -> (Script, Replay, Vec<Pruned>) {
     let mut script = script.clone();
     let mut log = Vec::new();
@@ -360,6 +421,9 @@ pub fn minimize(
         for turn in 0..script.turns.len() {
             let mut i = 0;
             while i < script.turns[turn].actions.len() {
+                if control.check().is_err() {
+                    return (script, result, log);
+                }
                 let mut proposal = script.clone();
                 let action = proposal.turns[turn].actions.remove(i);
                 if let Ok(next) = replay(env, party, &proposal) {
@@ -406,7 +470,7 @@ struct Explorer<'a, 'b> {
 }
 impl Explorer<'_, '_> {
     fn cap(&mut self) -> bool {
-        if self.stats.replayed >= self.req.nodes_per_party {
+        if self.stats.replayed >= self.req.nodes_per_party || self.req.control.check().is_err() {
             self.stats.budget_reached = true;
             true
         } else {
@@ -430,7 +494,14 @@ impl Explorer<'_, '_> {
     }
     fn record(&mut self, script: &Script, out: Replay) {
         if accepted(&out, self.rules) {
-            let (s, result, deleted) = minimize(self.env, self.party, script, self.rules, out);
+            let (s, result, deleted) = minimize_controlled(
+                self.env,
+                self.party,
+                script,
+                self.rules,
+                out,
+                &self.req.control,
+            );
             if !self.plans.iter().any(|p| p.script == s) {
                 self.plans.push(Ranked {
                     party: self.party.clone(),
@@ -646,6 +717,7 @@ fn target_options(k: &Skill) -> Vec<Vec<Target>> {
         .collect()
 }
 fn one(env: &Encounter<'_>, p: &Party, req: &Search, r: &Rules, prune: bool) -> Result<Results> {
+    req.control.check()?;
     let c = check(env.game, env.player, p, r)?;
     let mut x = Explorer {
         env,
@@ -682,6 +754,7 @@ fn one(env: &Encounter<'_>, p: &Party, req: &Search, r: &Rules, prune: bool) -> 
         x.turn(Script::default(), 1)
     } else {
         for script in &req.scripts {
+            req.control.check()?;
             if script.turns.len() <= req.max_turns {
                 if let Some(out) = x.attempt(script) {
                     x.record(script, out);
@@ -693,6 +766,7 @@ fn one(env: &Encounter<'_>, p: &Party, req: &Search, r: &Rules, prune: bool) -> 
         x.plans.clear();
         x.near.clear();
     }
+    req.control.check()?;
     x.stats.diagnostics.extend(c.violations);
     Ok(Results {
         plans: x.plans,
@@ -772,6 +846,7 @@ pub struct Comparison {
     pub budget_reached: bool,
 }
 fn validate_limits(req: &Search) -> Result<()> {
+    req.control.check()?;
     ensure!(
         (1..=1000).contains(&req.top)
             && (1..=20).contains(&req.max_turns)

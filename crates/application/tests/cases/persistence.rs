@@ -209,7 +209,7 @@ fn migrates_v1_in_place_and_refuses_future_schema() {
     let v: u32 = sql
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 5);
+    assert_eq!(v, 6);
     sql.pragma_update(None, "user_version", 100).unwrap();
     drop(sql);
     assert!(Store::open(&temp.0).is_err());

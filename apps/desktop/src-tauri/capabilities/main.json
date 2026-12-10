@@ -1,0 +1,12 @@
+{
+  "identifier": "main",
+  "description": "User-selected Box imports and FGA exports",
+  "windows": ["main"],
+  "permissions": [
+    "core:default", "core:app:allow-exit",
+    "dialog:allow-open", "dialog:allow-save",
+    "fs:allow-open", "fs:allow-read", "fs:allow-write-file",
+    "clipboard-manager:allow-read-text", "clipboard-manager:allow-write-text",
+    "haptics:allow-selection-feedback"
+  ]
+}

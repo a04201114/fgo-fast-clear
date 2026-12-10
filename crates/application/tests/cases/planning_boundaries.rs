@@ -1,6 +1,28 @@
 use super::*;
 
 #[test]
+fn cancelled_and_expired_searches_stop_before_replay() {
+    use std::{
+        sync::{atomic::AtomicBool, Arc},
+        time::Duration,
+    };
+    let w = World::new();
+    for (cancelled, timeout, message) in [
+        (true, Duration::from_secs(5), "cancelled"),
+        (false, Duration::ZERO, "timed out"),
+    ] {
+        let req = Search {
+            control: SearchControl::timed(Arc::new(AtomicBool::new(cancelled)), timeout),
+            ..Default::default()
+        };
+        let err = fgo_solver::solve(&w.env(), &req, &Rules::default())
+            .err()
+            .unwrap();
+        assert!(err.to_string().contains(message));
+    }
+}
+
+#[test]
 fn selection_checks_charge_before_the_first_np_and_rejects_repeat_cards() {
     let mut w = World::new();
     w.wave(300);

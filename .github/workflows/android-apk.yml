@@ -1,0 +1,79 @@
+name: Android arm64 APK
+on:
+  push:
+    branches: [main]
+    tags: ['*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      FGO_APK_DEV_SIGN: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.18.0'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: Install host Tauri libraries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libxdo-dev patchelf
+      - name: Set up Rust
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --target aarch64-linux-android
+          rustup default 1.100.1
+      - uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: '12266719'
+      - name: Install pinned Android SDK and NDK
+        run: |
+          sdkmanager 'platform-tools' 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;28.2.13676358'
+          echo "NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+      - name: Build the production frontend and test privacy handling
+        working-directory: apps/desktop
+        run: |
+          npm ci
+          npm test
+          npm run build
+      - name: Test the Rust workspace
+        run: cargo test --workspace --locked
+      - name: Check Android dependency features
+        run: |
+          cargo tree --locked -p fgo-desktop --target aarch64-linux-android -e normal,features > "$RUNNER_TEMP/fgo-tree.txt"
+          grep -F 'rusqlite feature "bundled"' "$RUNNER_TEMP/fgo-tree.txt"
+          grep -F 'reqwest feature "rustls-tls-webpki-roots"' "$RUNNER_TEMP/fgo-tree.txt"
+          if grep -E 'fgo-local-bridge|native-tls v|openssl-sys v' "$RUNNER_TEMP/fgo-tree.txt"; then exit 1; fi
+      - name: Build arm64 APK
+        working-directory: apps/desktop
+        run: npm run tauri -- android build --ci --apk --target aarch64 --split-per-abi
+      - name: Verify and collect the APK
+        run: |
+          app=apps/desktop/src-tauri/gen/android/app/build
+          apk="$app/outputs/apk/arm64/release/app-arm64-release.apk"
+          merged="$app/intermediates/merged_manifests/arm64Release/processArm64ReleaseManifest/AndroidManifest.xml"
+          python3 scripts/verify_android.py "$apk" --merged "$merged"
+          mkdir -p "$RUNNER_TEMP/fgo-delivery"
+          cp "$apk" "$RUNNER_TEMP/fgo-delivery/fgo-fast-clear-arm64.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fgo-fast-clear-arm64-${{ github.sha }}
+          path: ${{ runner.temp }}/fgo-delivery/fgo-fast-clear-arm64.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30

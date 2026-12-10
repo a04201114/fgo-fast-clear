@@ -19,19 +19,100 @@ impl Drop for Temp {
     }
 }
 fn invoke(w: &WebviewWindow<MockRuntime>, cmd: &str, body: Value) -> Result<Value, Value> {
+    wire(
+        w,
+        cmd,
+        tauri::ipc::InvokeBody::Json(body),
+        Default::default(),
+    )
+}
+fn wire(
+    w: &WebviewWindow<MockRuntime>,
+    cmd: &str,
+    body: tauri::ipc::InvokeBody,
+    headers: tauri::http::HeaderMap,
+) -> Result<Value, Value> {
     test::get_ipc_response(
         w,
         InvokeRequest {
             cmd: cmd.into(),
             callback: tauri::ipc::CallbackFn(0),
             error: tauri::ipc::CallbackFn(1),
-            url: "http://tauri.localhost".parse().unwrap(),
-            body: tauri::ipc::InvokeBody::Json(body),
-            headers: Default::default(),
+            url: if cfg!(windows) {
+                "http://tauri.localhost"
+            } else {
+                "tauri://localhost"
+            }
+            .parse()
+            .unwrap(),
+            body,
+            headers,
             invoke_key: test::INVOKE_KEY.into(),
         },
     )
     .map(|b| b.deserialize::<Value>().unwrap())
+}
+#[test]
+fn private_paste_projects_only_training_and_never_echoes_invalid_data() {
+    let db = Temp(std::env::temp_dir().join(format!("fgo-private-{}.sqlite3", std::process::id())));
+    {
+        let mut b = Backend::open(&db.0).unwrap();
+        fixture::seed(&mut b);
+    }
+    let app = register(test::mock_builder())
+        .manage(Database(db.0.clone()))
+        .build(test::mock_context(test::noop_assets()))
+        .unwrap();
+    let w = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .unwrap();
+    let mut raw: Value = serde_json::from_slice(include_bytes!(
+        "../../../../fixtures/import/selected-NA.json"
+    ))
+    .unwrap();
+    let marker = "synthetic-private-value";
+    raw["session"] = json!(marker);
+    raw["cache"]["replaced"]["userSvt"][0]["token"] = json!(marker);
+    let mut headers = tauri::http::HeaderMap::new();
+    headers.insert("x-fgo-region", "NA".parse().unwrap());
+    headers.insert("x-fgo-draft", "12".parse().unwrap());
+    headers.insert("x-fgo-format", "toplogin".parse().unwrap());
+    let prepare = |v: &Value| {
+        wire(
+            &w,
+            "prepare_box",
+            tauri::ipc::InvokeBody::Raw(serde_json::to_vec(v).unwrap()),
+            headers.clone(),
+        )
+    };
+    let summary = prepare(&raw).unwrap();
+    assert_eq!(summary["servants"], 1);
+    assert!(!summary.to_string().contains(marker));
+    assert!(invoke(
+        &w,
+        "player_snapshot",
+        json!({"profile":"phone","region":"NA"})
+    )
+    .unwrap()
+    .is_null());
+    invoke(&w, "commit_box", json!({"id":12})).unwrap();
+    let p = invoke(
+        &w,
+        "player_snapshot",
+        json!({"profile":"phone","region":"NA"}),
+    )
+    .unwrap();
+    assert_eq!(p["origin"], "Toplogin");
+    assert!(!p.to_string().contains(marker));
+    raw["cache"]["replaced"]["userSvt"][0]["lv"] = json!(marker);
+    assert!(!prepare(&raw).unwrap_err().to_string().contains(marker));
+    drop(w);
+    drop(app);
+    for suffix in ["", "-wal", "-shm", "-journal"] {
+        if let Ok(bytes) = fs::read(format!("{}{suffix}", db.0.display())) {
+            assert!(!bytes.windows(marker.len()).any(|s| s == marker.as_bytes()));
+        }
+    }
 }
 #[test]
 fn actual_registered_json_commands_open_same_database_and_replay() {

@@ -1,42 +1,706 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { invoke } from "@tauri-apps/api/core";
+import { isTauri } from "@tauri-apps/api/core";
+import { Phone, DialogSheet, ErrorCard } from "./ui.jsx";
+import { BoxHome, ImportPage, Manual } from "./Box.jsx";
+import { QuestPage, Picker } from "./Quests.jsx";
+import { Results, Detail, NearDetail } from "./Results.jsx";
+import { coreNumbers, regions, supportFor, unsure } from "./box-data.js";
+import { backListener, call, tap } from "./platform.js";
 import "./style.css";
 
+const profile = "phone";
+const defaults = {
+  event_slots: 0,
+  mode: "Guaranteed",
+  rear: {},
+  command_spells: 0,
+};
+const blankPrefs = { active: "JP", regions: {} };
+const baseTabs = [
+  ["box", "▦", "Box"],
+  ["quest", "⚑", "關卡"],
+  ["results", "◷", "結果"],
+];
+const titles = {
+  box: "Box 匯入",
+  quest: "關卡與條件",
+  results: "結果與匯出",
+  chaldea: "匯入備份",
+  toplogin: "貼上 Response",
+  manual: "手動快選",
+  picker: "選關器",
+  detail: "陣容詳情",
+  near: "養成清單",
+};
+function searchMessage(e) {
+  const t = String(e);
+  if (t.includes("cancelled")) return "已取消試算";
+  if (t.includes("timed out")) return "試算逾時，請縮小候選或放寬條件。";
+  if (t.includes("already running")) return "上一個試算仍在結束中。";
+  return "試算無法完成。" + t;
+}
 function App() {
-  const [region, setRegion] = useState("NA");
-  const [state, setState] = useState({ busy: true });
-  const sequence = useRef(0);
-  async function load(selected, refresh) {
-    const request = ++sequence.current;
-    setState({ busy: true, refresh });
+  const [prefs, settings] = useState(blankPrefs),
+    prefsRef = useRef(blankPrefs),
+    saveQueue = useRef(Promise.resolve());
+  const [region, setRegion] = useState("JP"),
+    regionRef = useRef("JP"),
+    [ready, init] = useState(false);
+  const [page, pageTo] = useState("box"),
+    [route, sub] = useState(null),
+    [sheetState, open] = useState(null),
+    [snack, setSnack] = useState(null),
+    [msg, setMsg] = useState("");
+  const [catalog, setCatalog] = useState(null),
+    [player, setPlayer] = useState(null),
+    [choices, setChoices] = useState(null),
+    [loading, work] = useState(false);
+  const [selected, setSelected] = useState(null),
+    [phaseData, setPhase] = useState(null),
+    [result, setResult] = useState(null),
+    [dirty, setDirty] = useState(false);
+  const [job, start] = useState(null),
+    [searchError, setSearchError] = useState(""),
+    [compare, setCompare] = useState(null),
+    [noScarce, setNoScarce] = useState(false),
+    [mystic, setMystic] = useState(null);
+  const [hideNav, hide] = useState(false);
+  const guard = useRef(null),
+    prevTab = useRef(null),
+    clock = useRef(null),
+    seq = useRef(0),
+    phaseSeq = useRef(0),
+    jobSeq = useRef(0),
+    currentJob = useRef(null),
+    currentCtx = useRef(0),
+    backRef = useRef(null),
+    content = useRef(null),
+    lastY = useRef(0),
+    firstVisit = useRef(true);
+  const prefRegion = prefs.regions[region] || {},
+    rules = { ...defaults, ...prefRegion.rules };
+  const toast = useCallback((text, action = null, duration = 3200) => {
+    clearTimeout(clock.current);
+    setSnack({ text, action });
+    clock.current = setTimeout(() => setSnack(null), duration);
+  }, []);
+  function persist(next) {
+    prefsRef.current = next;
+    settings(next);
+    if (isTauri())
+      saveQueue.current = saveQueue.current
+        .catch(() => {})
+        .then(() => call("set_preferences", { settings: next }))
+        .catch(() => toast("偏好設定未能寫入"));
+  }
+  function pref(patch, r = regionRef.current) {
+    const old = prefsRef.current;
+    persist({
+      ...old,
+      regions: { ...old.regions, [r]: { ...(old.regions[r] || {}), ...patch } },
+    });
+  }
+  function scrollTop() {
+    hide(false);
+    lastY.current = 0;
+    content.current?.scrollTo({ top: 0 });
+  }
+  function tab(v) {
+    if (v !== page) {
+      prevTab.current = page;
+      pageTo(v);
+    }
+    guard.current = null;
+    sub(null);
+    open(null);
+    scrollTop();
+  }
+  function root() {
+    guard.current = null;
+    sub(null);
+    open(null);
+    scrollTop();
+  }
+  function go(name, data = {}) {
+    guard.current = null;
+    sub({ name, ...data });
+    open(null);
+    scrollTop();
+  }
+  function sheet(title, body) {
+    open({ title, body });
+  }
+  function cancel() {
+    const j = currentJob.current;
+    if (j) call("cancel_search", { jobId: j.id }).catch(() => {});
+  }
+  function invalidate() {
+    currentCtx.current++;
+    cancel();
+    setResult(null);
+    setCompare(null);
+    setSearchError("");
+    setDirty(false);
+  }
+  function switchRegion(r) {
+    if (r !== regionRef.current) {
+      invalidate();
+      seq.current++;
+      phaseSeq.current++;
+      setPlayer(null);
+      setChoices(null);
+      setCatalog(null);
+      setSelected(null);
+      setPhase(null);
+      setMystic(null);
+      regionRef.current = r;
+      setRegion(r);
+      persist({ ...prefsRef.current, active: r });
+    }
+    root();
+  }
+  function patchRules(patch) {
+    pref({ rules: { ...rules, ...patch } });
+    setDirty(true);
+  }
+  async function ensureCatalog(r) {
+    const c = await call("catalog_status", { region: r });
+    if (!c.version) await call("refresh_catalog", { region: r });
+  }
+  async function load(r, refresh = false, restore = false) {
+    const n = ++seq.current;
+    work(true);
+    setMsg("");
     try {
-      const catalog = await invoke(refresh ? "refresh_catalog" : "catalog_status", { region: selected });
-      if (sequence.current === request) setState({ catalog });
-    } catch (error) {
-      if (sequence.current === request) setState({ error: String(error) });
+      const [c, p] = await Promise.all([
+        call(refresh ? "refresh_catalog" : "catalog_status", { region: r }),
+        call("player_snapshot", { region: r, profile }),
+      ]);
+      if (n !== seq.current) return;
+      setCatalog(c);
+      setPlayer(p);
+      if (c.version) {
+        const data = await call("picker_catalog", { region: r });
+        if (n !== seq.current) return;
+        setChoices(data);
+      }
+      const local = prefsRef.current.regions[r] || {};
+      if (restore && c.version && local.quest && local.phase) {
+        setSelected({
+          id: local.quest,
+          phase: local.phase,
+          name: "#" + local.quest,
+        });
+        const saved = await call("saved_search", {
+          region: r,
+          profile,
+          quest: local.quest,
+          phase: local.phase,
+        });
+        if (n !== seq.current) return;
+        if (
+          saved &&
+          saved.catalog.hash === c.version.hash &&
+          saved.catalog.timestamp === c.version.timestamp
+        ) {
+          setResult({ data: saved.result, request: saved.request });
+          setDirty(
+            JSON.stringify(local.rules || {}) !==
+              JSON.stringify(saved.request.context.rules || {}),
+          );
+          if (firstVisit.current) pageTo("results");
+        }
+        const phase = await call("quest_phase", {
+          region: r,
+          quest: local.quest,
+          phase: local.phase,
+        });
+        if (n === seq.current) {
+          setSelected({
+            id: local.quest,
+            phase: local.phase,
+            name: phase.quest.name,
+          });
+          setPhase(phase);
+        }
+      }
+    } catch {
+      if (n === seq.current)
+        setMsg(
+          isTauri()
+            ? "讀取圖鑑或關卡失敗。請檢查連線並重試。"
+            : "目前是瀏覽器預覽。請在應用程式中同步圖鑑與操作本機 Box。",
+        );
+    } finally {
+      if (n === seq.current) {
+        work(false);
+        firstVisit.current = false;
+      }
     }
   }
-  useEffect(() => { load(region, false); }, [region]);
-  const data = state.catalog;
-  return <main>
-    <header><span className="mark" aria-hidden="true">◇</span><h1>FGO Fast Clear</h1></header>
-    <section aria-labelledby="catalog-heading">
-      <div className="toolbar"><h2 id="catalog-heading">Game catalog</h2>
-        <label>Region <select value={region} onChange={e => setRegion(e.target.value)}>
-          {["JP", "NA", "TW", "CN", "KR"].map(r => <option key={r}>{r}</option>)}</select></label>
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        if (isTauri()) {
+          const x = await call("get_preferences");
+          if (!alive) return;
+          const r = x.active || "JP";
+          prefsRef.current = x;
+          settings(x);
+          regionRef.current = r;
+          setRegion(r);
+        }
+      } catch {
+        if (alive) setMsg("無法載入偏好設定");
+      }
+      if (alive) init(true);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (ready) load(region, false, true);
+  }, [ready, region]);
+  async function refresh() {
+    if (loading) return;
+    invalidate();
+    await load(region, true, false);
+  }
+  async function choose(q, ph) {
+    const r = regionRef.current,
+      n = ++phaseSeq.current;
+    invalidate();
+    tab("quest");
+    setSelected({ id: q.id, name: q.name || "#" + q.id, phase: ph });
+    setPhase(null);
+    setMsg("");
+    pref({ quest: q.id, phase: ph });
+    try {
+      const p = await call("quest_phase", {
+        region: r,
+        quest: q.id,
+        phase: ph,
+      });
+      if (n !== phaseSeq.current) return;
+      setSelected({ id: q.id, name: p.quest.name, phase: ph });
+      setPhase(p);
+      setChoices((old) =>
+        old
+          ? {
+              ...old,
+              phases: [
+                ...old.phases.filter(([id, k]) => id !== q.id || k !== ph),
+                [q.id, ph],
+              ],
+            }
+          : old,
+      );
+    } catch {
+      if (n === phaseSeq.current)
+        setMsg("無法載入此服的關卡 Phase。請檢查關卡 ID、Phase 與網路後重選。");
+    }
+  }
+  function committed(r, draft, revision) {
+    invalidate();
+    const switched = r !== regionRef.current;
+    switchRegion(r);
+    pref({ imported: Date.now() }, r);
+    tab("box");
+    if (!switched) load(r, false, false);
+    tap();
+    toast(
+      "已匯入 " + draft.servants + " 位從者、" + draft.equips + " 張禮裝",
+      draft.previous
+        ? async () => {
+            try {
+              await call("restore_box", {
+                region: r,
+                previous: draft.previous,
+                current: revision,
+              });
+              invalidate();
+              await load(r, false, false);
+              toast("已復原上一份 Box");
+            } catch {
+              toast("Box 已再次更新，無法復原");
+            }
+          }
+        : null,
+      10000,
+    );
+  }
+  function makeRequest() {
+    const units = choices?.servants || [],
+      support = rules.support_servant
+        ? units.find((s) => s.id === rules.support_servant)
+        : coreNumbers
+            .map((n) => units.find((s) => s.collectionNo === n && s.np))
+            .find(Boolean) || units.find((s) => s.np);
+    const ce = choices?.equips?.find((e) => e.id === rules.support_ce);
+    const supports = supportFor(support, ce, rules.support_mlb);
+    return {
+      context: {
+        region,
+        profile,
+        quest: selected.id,
+        phase: selected.phase,
+        rules,
+      },
+      search: {
+        supports,
+        mystic_code: mystic,
+        top: 8,
+        max_turns: Math.max(3, Math.min(8, phaseData?.stages.length || 3)),
+        max_parties: 64,
+        skeleton_nodes: 12000,
+        nodes_per_party: 1200,
+        prep_per_turn: 3,
+      },
+    };
+  }
+  async function compute(op, request) {
+    if (currentJob.current) throw new Error("search already running");
+    const j = { id: ++jobSeq.current, op },
+      version = currentCtx.current;
+    currentJob.current = j;
+    start(j);
+    try {
+      const data = await call(op, { request, jobId: j.id, timeoutMs: 45000 });
+      if (version !== currentCtx.current) throw new Error("search cancelled");
+      return data;
+    } finally {
+      if (currentJob.current === j) {
+        currentJob.current = null;
+        start(null);
+      }
+    }
+  }
+  async function solve(allowEmpty = false) {
+    if (currentJob.current || !selected) return;
+    if (
+      !phaseData?.stages?.length ||
+      phaseData.stages.some((w) => !w.enemies.length)
+    ) {
+      setMsg("目前沒有完整敵方資料。請重選有敵方編成的 Phase。");
+      return;
+    }
+    if (!player && allowEmpty !== true) {
+      sheet(
+        "使用假設助戰試算？",
+        <>
+          <p>目前沒有 Box。可建立空的手動 Box，使用標示假設練度的助戰試算。</p>
+          <button
+            className="primary"
+            onClick={() => {
+              open(null);
+              solve(true);
+            }}
+          >
+            以假設助戰試算
+          </button>
+          <button onClick={() => tab("box")}>前往匯入 Box</button>
+        </>,
+      );
+      return;
+    }
+    const request = makeRequest(),
+      v = currentCtx.current;
+    try {
+      if (!player) {
+        await call("save_preset", {
+          region,
+          name: "phone-empty",
+          input: { servants: [], equips: [] },
+        });
+        await call("use_preset", { region, name: "phone-empty", profile });
+        setPlayer(await call("player_snapshot", { region, profile }));
+      }
+      if (v !== currentCtx.current) return;
+      tab("results");
+      setSearchError("");
+      setResult(null);
+      setCompare(null);
+      const data = await compute("search_plans", request);
+      if (v !== currentCtx.current) return;
+      setResult({ request, data });
+      setDirty(false);
+      tap();
+    } catch (e) {
+      if (v === currentCtx.current) setSearchError(searchMessage(e));
+    }
+  }
+  async function runCompare() {
+    if (compare) return compare;
+    if (!result) throw new Error("尚無試算");
+    const c = await compute("compare_bonuses", result.request);
+    setCompare(c);
+    return c;
+  }
+  function back() {
+    if (sheetState) {
+      open(null);
+      return true;
+    }
+    if (route) {
+      if (guard.current?.()) return true;
+      root();
+      return true;
+    }
+    if (prevTab.current && prevTab.current !== page) {
+      const prev = prevTab.current;
+      prevTab.current = null;
+      pageTo(prev);
+      scrollTop();
+      return true;
+    }
+    return false;
+  }
+  backRef.current = back;
+  useEffect(() => {
+    let alive = true,
+      off = () => {};
+    backListener(() => backRef.current())
+      .then((fn) => {
+        if (alive) off = fn;
+        else fn();
+      })
+      .catch(() => {});
+    const escape = (e) => {
+      if (e.key === "Escape" && backRef.current()) e.preventDefault();
+    };
+    window.addEventListener("keydown", escape);
+    return () => {
+      alive = false;
+      off();
+      window.removeEventListener("keydown", escape);
+    };
+  }, []);
+  function regionSheet() {
+    sheet(
+      "切換服別",
+      <div>
+        {Object.entries(regions).map(([k, v]) => (
+          <button
+            key={k}
+            className="serverRow"
+            aria-pressed={k === region}
+            onClick={() => {
+              if (k !== region && dirty) {
+                sheet(
+                  "切換到 " + k + "？",
+                  <>
+                    <p>{region} 的條件會保留。</p>
+                    <button className="primary" onClick={() => switchRegion(k)}>
+                      切換到 {v}
+                    </button>
+                  </>,
+                );
+              } else switchRegion(k);
+            }}
+          >
+            <strong>
+              {k} · {v}
+            </strong>
+            <small>
+              {k === region
+                ? "目前服別"
+                : prefs.regions[k]?.imported
+                  ? "已匯入 Box"
+                  : "其他服別"}
+            </small>
+          </button>
+        ))}
+      </div>,
+    );
+  }
+  function menu() {
+    sheet(
+      "設定與紀錄",
+      <>
+        <h3>資料更新</h3>
+        <p>
+          {region} · {catalog?.version?.hash || "尚無本機圖鑑"}
+        </p>
+        <button
+          onClick={() => {
+            open(null);
+            refresh();
+          }}
+        >
+          同步 Atlas 圖鑑
+        </button>
+        <h3>匯出紀錄</h3>
+        {(prefRegion.exports || []).length ? (
+          (prefRegion.exports || []).map(([id, date], i) => (
+            <p key={i}>
+              #{id} · {new Date(date).toLocaleString("zh-TW")}
+            </p>
+          ))
+        ) : (
+          <p>尚未儲存 .fga。</p>
+        )}
+        <p className="caption">
+          介面語言 · 繁體中文
+          <br />
+          公開圖鑑與圖像 · Atlas Academy
+        </p>
+      </>,
+    );
+  }
+  const app = {
+    region,
+    catalog,
+    player,
+    choices,
+    loading,
+    selected,
+    phaseData,
+    result,
+    compare,
+    dirty,
+    job,
+    searchError,
+    noScarce,
+    setNoScarce,
+    mystic,
+    setMystic: (v) => {
+      setMystic(v);
+      setDirty(true);
+    },
+    regPrefs: prefRegion,
+    rules,
+    patchRules,
+    pref,
+    guard,
+    toast,
+    root,
+    tab,
+    go,
+    sheet,
+    closeSheet: () => open(null),
+    committed,
+    ensureCatalog,
+    refresh,
+    cancel,
+    choose,
+    solve,
+    runCompare,
+  };
+  const name = route?.name || page,
+    nav = !route && !hideNav;
+  return (
+    <Phone.Provider value={app}>
+      <div className={"phone " + (nav ? "withNav" : "")}>
+        <header className="appbar">
+          {route ? (
+            <button className="back" aria-label="返回" onClick={back}>
+              ‹
+            </button>
+          ) : (
+            <button className="region" onClick={regionSheet}>
+              {region} ⌄
+            </button>
+          )}
+          <h1>{titles[name]}</h1>
+          <button className="overflow" aria-label="設定與紀錄" onClick={menu}>
+            ⋯
+          </button>
+        </header>
+        <main
+          ref={content}
+          onScroll={(e) => {
+            const v = e.currentTarget,
+              n = v.scrollTop;
+            if (!route) {
+              if (
+                n > lastY.current + 12 &&
+                n + v.clientHeight < v.scrollHeight - 10
+              )
+                hide(true);
+              else if (
+                n < lastY.current - 6 ||
+                n + v.clientHeight >= v.scrollHeight - 10
+              )
+                hide(false);
+            }
+            lastY.current = n;
+          }}
+        >
+          <ErrorCard>
+            {msg && (
+              <>
+                {msg}{" "}
+                <button aria-label="關閉提示" onClick={() => setMsg("")}>
+                  ×
+                </button>
+              </>
+            )}
+          </ErrorCard>
+          {name === "box" ? (
+            <BoxHome />
+          ) : name === "quest" ? (
+            <QuestPage />
+          ) : name === "results" ? (
+            <Results />
+          ) : name === "manual" ? (
+            <Manual />
+          ) : name === "picker" ? (
+            <Picker />
+          ) : name === "detail" ? (
+            <Detail {...route} />
+          ) : name === "near" ? (
+            <NearDetail {...route} />
+          ) : (
+            <ImportPage key={name} source={name} />
+          )}
+        </main>
+        {nav && (
+          <nav aria-label="主導覽">
+            {baseTabs.map(([id, icon, label]) => (
+              <button
+                key={id}
+                aria-current={page === id ? "page" : undefined}
+                onClick={() => tab(id)}
+              >
+                <b aria-hidden="true">{icon}</b>
+                <span>
+                  {label}
+                  {id === "box" && player
+                    ? unsure(player)
+                      ? " •"
+                      : " ✓"
+                    : id === "quest" && selected
+                      ? " ✓"
+                      : id === "results" && job
+                        ? " …"
+                        : ""}
+                </span>
+              </button>
+            ))}
+          </nav>
+        )}
+        {snack && (
+          <div role="status" className="snack">
+            {snack.text}
+            {snack.action && (
+              <button
+                onClick={() => {
+                  const fn = snack.action;
+                  setSnack(null);
+                  fn();
+                }}
+              >
+                復原
+              </button>
+            )}
+          </div>
+        )}
+        <DialogSheet sheet={sheetState} close={() => open(null)} />
       </div>
-      <div aria-live="polite">
-        {state.busy && <p>{state.refresh ? "Downloading regional exports…" : "Reading local catalog…"}</p>}
-        {state.error && <p role="alert">{state.error}</p>}
-        {data && (data.version ? <>
-          <p>Atlas revision <code>{data.version.hash}</code> · {new Date(data.version.timestamp * 1000).toLocaleDateString()}</p>
-          <dl>{[["Servants", data.servants], ["Craft Essences", data.equips], ["Wars", data.wars]].map(([label,value]) =>
-            <div key={label}><dt>{label}</dt><dd>{value.toLocaleString()}</dd></div>)}</dl>
-        </> : <p>Download the {region} catalog to use its game data offline.</p>)}
-      </div>
-      <button disabled={state.busy} onClick={() => load(region, true)}>{data?.version ? "Check for updates" : "Download catalog"}</button>
-    </section>
-  </main>;
+    </Phone.Provider>
+  );
 }
-createRoot(document.getElementById("root")).render(<App/>);
+createRoot(document.getElementById("root")).render(<App />);

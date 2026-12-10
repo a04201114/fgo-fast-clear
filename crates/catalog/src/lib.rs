@@ -29,16 +29,17 @@ pub trait PublicSource {
     fn open(&self, path: &str) -> Result<Box<dyn Read + '_>>;
 }
 pub struct Atlas {
-    agent: ureq::Agent,
+    agent: reqwest::blocking::Client,
 }
 impl Default for Atlas {
     fn default() -> Self {
         Self {
-            agent: ureq::AgentBuilder::new()
-                .timeout_connect(Duration::from_secs(15))
-                .timeout_read(Duration::from_secs(120))
+            agent: reqwest::blocking::Client::builder()
+                .connect_timeout(Duration::from_secs(15))
+                .timeout(Duration::from_secs(120))
                 .user_agent("fgo-fast-clear/0.1")
-                .build(),
+                .build()
+                .expect("initialize Atlas HTTPS client"),
         }
     }
 }
@@ -46,10 +47,11 @@ impl PublicSource for Atlas {
     fn open(&self, path: &str) -> Result<Box<dyn Read + '_>> {
         let response = self
             .agent
-            .get(&format!("https://api.atlasacademy.io{path}"))
-            .call()
+            .get(format!("https://api.atlasacademy.io{path}"))
+            .send()
+            .and_then(reqwest::blocking::Response::error_for_status)
             .with_context(|| format!("public Atlas GET {path}"))?;
-        Ok(response.into_reader())
+        Ok(Box::new(response))
     }
 }
 fn read<T: DeserializeOwned>(source: &impl PublicSource, path: &str) -> Result<T> {

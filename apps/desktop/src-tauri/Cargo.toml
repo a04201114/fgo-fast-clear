@@ -4,8 +4,18 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[lib]
+name = "fgo_fast_clear_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
 [dependencies]
 tauri = { version = "2", features = [] }
+tauri-plugin-clipboard-manager = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-fs = "2"
+tauri-plugin-haptics = "2"
+rayon.workspace = true
+zeroize = "1"
 fgo-application.workspace = true
 serde.workspace = true
 serde_json.workspace = true
