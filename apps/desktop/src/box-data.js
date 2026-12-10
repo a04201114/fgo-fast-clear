@@ -60,8 +60,12 @@ export function inspectBox(bytes, source) {
     )
       throw new Error("需要 Chaldea UserData v4 的本地備份");
     const accounts = doc.users.map((user, index) => {
-      const region = String(user?.region || "JP").toUpperCase();
-      if (!regions[region]) throw new Error("檔案內有未支援的服別");
+      if (!user || Array.isArray(user) || typeof user !== "object")
+        throw new Error("備份內的帳號格式不正確");
+      const code = user.region === undefined ? "JP" : user.region;
+      if (typeof code !== "string" || !Object.hasOwn(regions, code.toUpperCase()))
+        throw new Error("檔案內有未支援的服別");
+      const region = code.toUpperCase();
       return { index, region, count: Object.keys(user?.servants || {}).length };
     });
     const selected = Number(doc.curUserKey || 0);
@@ -75,9 +79,9 @@ export function inspectBox(bytes, source) {
       "找不到 cache.replaced 或 cache.updated。請確認貼上的是 Response。",
     );
   if (
-    doc.response &&
+    Object.hasOwn(doc, "response") &&
     (!Array.isArray(doc.response) ||
-      !doc.response.some((r) => r.nid === "toplogin" && r.resCode === "00"))
+      !doc.response.some((r) => r?.nid === "toplogin" && r.resCode === "00"))
   )
     throw new Error("沒有成功的 toplogin 回應");
   if (
@@ -93,7 +97,16 @@ export function inspectBox(bytes, source) {
     )
   )
     throw new Error("回應缺少可匯入的養成資料表");
-  const region = regions[doc.region] ? doc.region : undefined;
+  let region = doc.region;
+  if (
+    Object.hasOwn(doc, "region") &&
+    (typeof region !== "string" || !Object.hasOwn(regions, region))
+  )
+    throw new Error("回應內有未支援的服別");
+  if (sections.some((s) => Object.hasOwn(s, "globalUser"))) {
+    if (region && region !== "NA") throw new Error("回應內的服別標記不一致");
+    region = "NA";
+  }
   return { preview: maskedPrefix(bytes), region };
 }
 

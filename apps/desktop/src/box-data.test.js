@@ -59,6 +59,17 @@ test("v4 account selection only returns index, region and counts", () => {
     ],
   });
 });
+test("region hints match the importer and malformed metadata cannot enter the UI", () => {
+  const cache = { updated: { userSvt: [], globalUser: [] } };
+  const inspect = (doc) => inspectBox(encode(JSON.stringify(doc)), "toplogin");
+  assert.equal(inspect({ cache }).region, "NA");
+  assert.equal(inspect({ cache, region: "NA" }).region, "NA");
+  assert.throws(() => inspect({ cache, region: "TW" }), /標記不一致/);
+  for (const region of ["__proto__", [marker], { toString: marker }]) {
+    assert.throws(() => inspect({ cache, region }), /未支援的服別/);
+  }
+  assert.throws(() => inspect({ cache, response: [null] }), /沒有成功/);
+});
 test("the exported fixture is flat UTF-8 FGA with a three-wave command", async () => {
   const file = JSON.parse(
     new TextDecoder("utf-8", { fatal: true }).decode(

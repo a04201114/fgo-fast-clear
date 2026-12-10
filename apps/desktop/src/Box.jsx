@@ -9,7 +9,6 @@ import {
   usePhone,
 } from "./ui.jsx";
 import {
-  byteLimit,
   classes,
   coreNumbers,
   inspectBox,
@@ -125,7 +124,8 @@ export function ImportPage({ source }) {
     [preview, setPreview] = useState(null),
     [busy, working] = useState(""),
     [error, fail] = useState("");
-  const dest = (ch ? meta?.accounts?.[idx]?.region : meta?.region) || a.region;
+  const dest =
+    preview?.region || (ch ? meta?.accounts?.[idx]?.region : meta?.region) || a.region;
   function clear() {
     generation.current++;
     raw.current?.fill(0);
@@ -234,7 +234,7 @@ export function ImportPage({ source }) {
     try {
       const revision = await call("commit_box", { id: preview.id });
       activeId.current = 0;
-      a.committed(dest, preview, revision);
+      a.committed(preview.region, preview, revision);
     } catch {
       fail("Box 已變更或寫入失敗，請重新匯入。");
     } finally {
@@ -282,6 +282,7 @@ export function ImportPage({ source }) {
               選擇帳號
               <select
                 value={idx}
+                disabled={!!busy}
                 onChange={(e) => index(Number(e.target.value))}
               >
                 {meta.accounts.map((u) => (
