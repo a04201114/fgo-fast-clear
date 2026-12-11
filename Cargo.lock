@@ -1032,6 +1032,7 @@ dependencies = [
  "rustls",
  "serde",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]

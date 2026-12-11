@@ -1,0 +1,9 @@
+# Supported Wry code-generation hook. Keep generated Android sources disposable.
+[env]
+WRY_RUSTWEBVIEW_CLASS_EXTENSION = """
+override fun onCreateInputConnection(info: android.view.inputmethod.EditorInfo): android.view.inputmethod.InputConnection? {
+    val connection = super.onCreateInputConnection(info)
+    info.imeOptions = info.imeOptions or android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI or android.view.inputmethod.EditorInfo.IME_FLAG_NO_FULLSCREEN or android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+    return connection
+}
+"""

@@ -1,0 +1,476 @@
+.panes {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+}
+.panes main {
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-wrap: anywhere;
+}
+.importInfo > * + *,
+.exportColumn > * + * {
+  margin-top: 12px;
+}
+.importInfo .error button {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+}
+.imeDone {
+  display: none;
+}
+.insetProbe {
+  position: fixed;
+  visibility: hidden;
+  pointer-events: none;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.adaptive {
+  --safe: max(var(--ime-bottom, 0px), var(--sai-bottom, 0px));
+  --start: calc(var(--sai-left, 0px) + var(--rail));
+  --end: var(--sai-right, 0px);
+  --dock: 72px;
+  --offset: 0px;
+  width: 100%;
+  padding: var(--sai-top, 0px) var(--end) var(--safe) var(--start);
+  border: 0;
+  overflow: hidden;
+}
+.adaptive .appbar {
+  padding: 4px 12px;
+  min-height: 56px;
+}
+.adaptive .panes main {
+  padding-bottom: calc(var(--nav) + var(--dock) + 24px);
+}
+.adaptive .actionbar,
+.adaptive .snack {
+  left: calc(var(--start) + var(--offset));
+  right: calc(var(--end) + var(--third));
+  bottom: calc(var(--safe) + var(--nav));
+  margin-top: 0;
+}
+.adaptive .snack {
+  margin-inline: 8px;
+  bottom: calc(var(--safe) + var(--nav) + var(--dock) + 8px);
+  max-width: 480px;
+  max-height: 55%;
+  overflow: auto;
+}
+.adaptive .shade {
+  inset: var(--sai-top, 0px) var(--end) var(--safe) var(--sai-left, 0px);
+}
+.adaptive .sheet {
+  padding-bottom: 12px;
+}
+.adaptive[data-mode="P"] nav {
+  bottom: var(--safe);
+  left: var(--start);
+  right: var(--end);
+  min-height: 64px;
+  padding: 3px 8px;
+}
+.sideNav.withNav,
+.compactWindow.withNav {
+  --nav: 0px;
+}
+.sideNav nav {
+  width: var(--start);
+  top: 0;
+  padding: var(--sai-top, 0px) 0 var(--sai-bottom, 0px) var(--sai-left, 0px);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: repeat(3, minmax(56px, auto));
+  align-content: center;
+  gap: 0;
+  overflow: auto;
+  border: 0;
+  border-right: 1px solid var(--line);
+  background: #151a2e;
+}
+.sideNav.compactWindow nav {
+  grid-template-rows: 48px 1fr repeat(3, 56px) 1fr 48px;
+  align-content: stretch;
+}
+.sideNav.compactWindow nav button:nth-child(2) {
+  grid-row: 3;
+}
+.sideNav.compactWindow nav button:nth-child(3) {
+  grid-row: 4;
+}
+.sideNav.compactWindow nav button:nth-child(4) {
+  grid-row: 5;
+}
+.sideNav.compactWindow nav button:last-child {
+  grid-row: 7;
+}
+.sideNav nav button b {
+  font-size: 24px;
+  width: 56px;
+  line-height: 32px;
+  border-radius: 18px;
+}
+.sideNav nav button span {
+  font-size: 0.75rem;
+}
+.sideNav nav button[aria-current] {
+  background: transparent;
+  font-weight: 750;
+}
+.sideNav nav button[aria-current] b {
+  background: #e8c46a29;
+}
+.largeText .sideNav nav button span {
+  display: none;
+}
+nav .region {
+  color: var(--gold);
+  font:
+    700 15px ui-monospace,
+    monospace;
+}
+.sideNav:not(.compactWindow) .appbar {
+  min-height: 64px;
+}
+.compactWindow .appbar {
+  min-height: 48px;
+  padding-block: 0;
+}
+.compactWindow .appbar button {
+  padding-block: 0;
+  line-height: 1;
+}
+.phone[data-mode="PS"] nav {
+  position: static;
+  flex: none;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  padding: 0;
+  gap: 0;
+  min-height: 48px;
+}
+.phone[data-mode="PS"] nav button {
+  border-radius: 0;
+  padding: 0;
+  font-size: 14px;
+}
+.phone[data-mode="PS"] nav button span {
+  font-size: 14px;
+}
+.phone[data-mode="PS"] nav b {
+  display: none;
+}
+.phone[data-mode="PS"] nav [aria-current] {
+  box-shadow: inset 0 -3px var(--gold);
+  font-weight: bold;
+}
+.dual {
+  --offset: calc(var(--first) + 18px);
+}
+.dual .panes {
+  display: grid;
+  grid-template-columns: var(--first) minmax(320px, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  padding-inline: 6px;
+  margin-right: var(--third);
+  gap: 12px;
+}
+.dual .panes main {
+  padding: 10px 0 calc(var(--dock) + 16px);
+}
+.dual .panes main:first-child {
+  padding-bottom: 20px;
+}
+.dual .panes main:first-child:has(.actionbar) {
+  padding-bottom: calc(var(--dock) + 16px);
+}
+.dual .choice,
+.compactWindow button.choice {
+  min-height: 72px;
+  grid-template-columns: 40px minmax(0, 1fr) 12px;
+  padding: 8px;
+  gap: 8px;
+}
+.dual .choiceIcon,
+.compactWindow .choiceIcon {
+  width: 40px;
+  height: 40px;
+}
+.selectedPlan,
+.dual .choice[aria-current="true"] {
+  outline: 2px solid var(--gold);
+  outline-offset: -2px;
+  background: #302c26;
+}
+.compactWindow {
+  --dock: 56px;
+}
+.compactWindow main {
+  padding: 0 12px;
+}
+.compactWindow .panel,
+.compactWindow .timeline,
+.compactWindow .resultCard,
+.compactWindow .corePanel,
+.compactWindow .syncCard,
+.compactWindow .empty {
+  padding: 8px;
+}
+.compactWindow .pageTitle,
+.compactWindow .paneHeading {
+  margin: 0;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: start;
+}
+.compactWindow .pageTitle h2 {
+  font-size: 1.125rem;
+  margin: 0;
+}
+.compactWindow .pageTitle p {
+  display: none;
+}
+.compactWindow summary,
+.compactWindow .action {
+  min-height: 48px;
+}
+.compactWindow .actionbar {
+  margin-left: auto;
+  min-height: 56px;
+  padding: 4px 8px;
+  gap: 8px;
+  max-width: 420px;
+  border-radius: 14px 0 0;
+  box-shadow: 0 -4px 20px #070a1540;
+}
+.compactWindow .actionbar button {
+  min-height: 48px;
+  padding: 4px 8px;
+}
+.phone[data-mode="PS"] .actionbar {
+  border-radius: 0;
+}
+.compactWindow .resultCard .cardMain {
+  grid-template-columns: auto 1fr;
+  gap: 4px;
+  align-items: center;
+}
+.compactWindow .resultCard .team,
+.compactWindow .resultCard .cardMain > span {
+  grid-column: 1/-1;
+}
+.compactWindow .team .portrait {
+  width: 32px;
+}
+.compactWindow .team .rear .portrait,
+.compactWindow .team .rear ~ div .portrait {
+  width: 28px;
+}
+.compactWindow .rail {
+  padding-inline: 16px;
+}
+.adaptive:not([data-mode="P"]) .shade {
+  justify-content: end;
+}
+.adaptive:not([data-mode="P"]) .sheet {
+  width: min(100%, clamp(320px, 45vw, 420px));
+  max-height: 100%;
+  height: 100%;
+  border-radius: 16px 0 0 16px;
+  animation: slideSide 0.18s ease-out;
+}
+@keyframes slideSide {
+  from {
+    transform: translateX(16px);
+    opacity: 0.5;
+  }
+}
+.adaptive:not([data-mode="P"]) .grip {
+  display: none;
+}
+.adaptive:not([data-mode="P"]) .sheet header {
+  min-height: 56px;
+}
+.adaptive:not([data-mode="P"]) .sheetBody > .primary:last-child {
+  position: sticky;
+  bottom: 0;
+}
+.adaptive:not([data-mode="P"]) .shade.anchored {
+  align-items: start;
+  justify-content: start;
+  padding: 16px;
+}
+.adaptive:not([data-mode="P"]) .anchored .sheet {
+  height: auto;
+  border-radius: 14px;
+  width: min(320px, 100%);
+}
+.adaptive:not(.compactWindow) .shade.anchored {
+  padding-left: calc(16px + var(--rail));
+  padding-top: 56px;
+}
+.waves.parallel {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding-inline: 16px;
+}
+main .waves.parallel > .timeline {
+  margin-top: 0;
+  min-width: 0;
+}
+.waves .timeline .action {
+  padding: 6px;
+  gap: 4px;
+  min-height: 48px;
+}
+.exportColumn {
+  position: absolute;
+  top: calc(var(--sai-top, 0px) + 64px);
+  right: var(--end);
+  bottom: var(--safe);
+  width: 360px;
+  overflow: auto;
+  padding: 16px;
+  border-left: 1px solid var(--line);
+  background: #151a2e;
+}
+.exportColumn button {
+  width: 100%;
+}
+.pasteGrid {
+  display: grid;
+  grid-template-columns: minmax(240px, 2fr) minmax(320px, 3fr);
+  gap: 12px;
+}
+.pasteGrid .preview {
+  min-height: 170px;
+}
+.splitFlow[data-route="manual"] main:not([hidden]):has(.corePanel) {
+  padding-left: calc(var(--first) + 24px);
+}
+.splitFlow[data-route="manual"] .corePanel {
+  position: absolute;
+  left: calc(var(--start) + 6px);
+  width: var(--first);
+  top: calc(var(--sai-top, 0px) + 64px);
+  bottom: calc(var(--safe) + var(--dock));
+  overflow: auto;
+}
+.splitFlow[data-route="manual"] .corePanel .rail {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+}
+.compactWindow.keyboard .appbar,
+.compactWindow.keyboard .actionbar,
+.compactWindow.keyboard .pageTitle,
+.compactWindow.keyboard .paneHeading {
+  display: none;
+}
+.keyboard .search {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+}
+.compactWindow.keyboard .number:focus-within {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.compactWindow.keyboard .number:focus-within .stepper {
+  flex: 1;
+  min-width: 166px;
+}
+.compactWindow.keyboard .number:focus-within .imeDone {
+  display: block;
+}
+.focusOnly main :is(label:has(input:focus), input:focus:not(label input)) {
+  position: fixed;
+  z-index: 12;
+  top: var(--sai-top);
+  left: var(--start);
+  right: var(--end);
+  width: auto;
+  max-height: calc(100dvh - var(--safe) - var(--sai-top));
+  overflow: auto;
+  background: var(--bg);
+  box-shadow: 0 0 0 100vmax var(--bg);
+}
+.focusOnly main label:has(input:focus) input {
+  position: static;
+  box-shadow: none;
+}
+
+.dual .segments button {
+  padding-inline: 5px;
+  min-width: 48px;
+}
+.dual .sectionBody {
+  padding-inline: 8px;
+}
+.dual .segments {
+  gap: 4px;
+}
+.dual .segments button[aria-pressed="true"]::before {
+  content: "";
+}
+.dual .segments button[aria-pressed="true"] {
+  font-weight: 700;
+  border-bottom: 3px solid var(--gold);
+}
+.adaptive .paneHeading .back {
+  min-width: 48px;
+  min-height: 48px;
+  line-height: 1;
+  padding: 0;
+}
+.compactWindow .panes main {
+  padding-top: 0;
+}
+.compactWindow .panes main > .importFlow,
+.compactWindow .panes main > .pasteGrid {
+  padding-top: 10px;
+}
+.dual[data-route="portable"] main:first-child .choice:first-of-type,
+.dual[data-route="chaldea"] main:first-child .choice.featured {
+  border-left: 4px solid var(--gold);
+  background: #302c26;
+}
+
+.adaptive .appbar button {
+  padding-block: 0;
+  line-height: 1;
+}
+.adaptive .panes main > .actionbar {
+  margin-top: 0;
+}
+.adaptive .panes main > .waves.parallel > .timeline {
+  margin-top: 0;
+}
+.adaptive .panes .actionbar > button {
+  margin-top: 0;
+}
+.adaptive .waves .timeline {
+  padding-inline: 8px;
+}
+.adaptive .choice,
+.adaptive .syncCard,
+.adaptive .mode {
+  overflow-wrap: anywhere;
+}
+.adaptive .syncCard {
+  flex-wrap: wrap;
+}
+.adaptive .syncCard > button {
+  white-space: normal;
+}
+.adaptive .pageTitle:empty {
+  display: none;
+}
+.adaptive .paneHeading + .pageTitle:has(p:only-child) {
+  min-height: unset;
+}
+.adaptive .panes main[data-view="quest"] .stepper input {
+  padding-inline: 3px;
+}

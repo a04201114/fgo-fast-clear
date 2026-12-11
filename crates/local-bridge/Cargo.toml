@@ -11,3 +11,4 @@ rustls.workspace = true
 if-addrs = "0.13"
 rcgen = { version = "0.13", default-features = false, features = ["pem", "ring"] }
 uuid = { version = "1", features = ["v4"] }
+zeroize = "1"

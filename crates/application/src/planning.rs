@@ -7,7 +7,7 @@ pub use fgo_fga_export::{Export, Settings as ExportSettings};
 pub fn parse_fga(bytes: &[u8]) -> Result<FgaFile> {
     fgo_fga_export::decode_file(bytes)
 }
-pub use fgo_importer::{Format, ManualBox as Preset};
+pub use fgo_importer::{export_box, Format, ManualBox as Preset};
 #[cfg(not(target_os = "android"))]
 pub use fgo_local_bridge::{Availability as ImportAvailability, Bridge, Status as ImportStatus};
 use fgo_simulator::Encounter;
@@ -238,7 +238,7 @@ impl Backend {
     }
     pub fn import_selected(&self, q: &ImportSelection, bytes: &[u8]) -> Result<i64> {
         let snapshot = self.project_box(q, bytes)?;
-        self.store.save_player(&snapshot)
+        self.store.import_player(&snapshot, || true)
     }
     pub fn project_box(&self, q: &ImportSelection, bytes: &[u8]) -> Result<PlayerSnapshot> {
         let game = self.data(q.region)?;
@@ -259,7 +259,9 @@ pub fn start_importer(bridge: &mut Bridge, db: PathBuf, input: StartInput) -> Re
         !input.selection.profile.trim().is_empty(),
         "choose a local profile"
     );
-    bridge.start(input.port, input.tls, move |bytes| {
-        Backend::open(db)?.import_selected(&input.selection, bytes)
+    bridge.start_guarded(input.port, input.tls, move |bytes, valid| {
+        let b = Backend::open(db)?;
+        let snapshot = b.project_box(&input.selection, bytes)?;
+        b.store.import_player(&snapshot, valid)
     })
 }

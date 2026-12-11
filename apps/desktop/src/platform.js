@@ -21,7 +21,7 @@ export async function backListener(handler) {
 function cancelled(error) {
   return /cancell?ed/i.test(String(error));
 }
-export async function pickBytes(extensions) {
+export async function pickBytes(extensions, signal) {
   let path;
   try {
     path = await choose({
@@ -33,7 +33,7 @@ export async function pickBytes(extensions) {
     if (cancelled(e)) return null;
     throw new Error("無法開啟系統選檔器");
   }
-  if (!path) return null;
+  if (!path || signal?.aborted) return null;
   const chunks = [];
   let n = 0,
     file;
@@ -42,6 +42,7 @@ export async function pickBytes(extensions) {
     const buffer = new Uint8Array(256 * 1024);
     try {
       for (;;) {
+        signal?.throwIfAborted();
         const count = await file.read(buffer);
         if (!count) break;
         n += count;
@@ -70,12 +71,20 @@ export async function pickBytes(extensions) {
 export async function pasteBytes() {
   try {
     const text = await readText();
+    if (text?.length > byteLimit) throw new Error("檔案過大");
     return new TextEncoder().encode(text || "");
   } catch {
     throw new Error("無法讀取剪貼簿，請使用系統貼上或選檔");
   }
 }
-export async function prepare(bytes, region, format, account, id) {
+export async function prepare(
+  bytes,
+  region,
+  format,
+  account,
+  id,
+  stage = false,
+) {
   const headers = {
     "x-fgo-region": region,
     "x-fgo-format": format,
@@ -84,10 +93,12 @@ export async function prepare(bytes, region, format, account, id) {
   if (account != null) headers["x-fgo-account"] = String(account);
   // Android sends invokes through WebView.postMessage, which carries JSON.
   // Keep the validated UTF-8 document in memory without expanding it into an array of numbers.
-  const payload = android
-    ? { document: new TextDecoder("utf-8", { fatal: true }).decode(bytes) }
-    : bytes;
-  return invoke("prepare_box", payload, { headers });
+  const payload = !bytes
+    ? {}
+    : android
+      ? { document: new TextDecoder("utf-8", { fatal: true }).decode(bytes) }
+      : bytes;
+  return invoke(stage ? "stage_box" : "prepare_box", payload, { headers });
 }
 export async function saveFga(file, name) {
   let path;
@@ -110,4 +121,15 @@ export async function saveFga(file, name) {
 export async function copyText(text) {
   await writeText(text);
   tap();
+}
+
+export async function saveBox(region) {
+  const json = await invoke("export_portable", { region });
+  const path = await save({
+    defaultPath: "Box-" + region + ".json",
+    filters: [{ name: "JSON", extensions: ["json"] }],
+  });
+  if (!path) return false;
+  await writeFile(path, new TextEncoder().encode(json));
+  return true;
 }

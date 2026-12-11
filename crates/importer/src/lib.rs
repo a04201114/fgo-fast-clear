@@ -1,7 +1,9 @@
 //! Offline imports only. The caller chooses a regional catalog and a local profile.
 mod chaldea;
 mod manual;
+mod portable;
 mod selected;
+pub use portable::export_box;
 mod top;
 pub use manual::{manual_box, ManualBox, ManualEquip, ManualServant};
 pub use selected::{selected, Format};
@@ -35,9 +37,12 @@ fn required(row: &Object, key: &str) -> Result<u64> {
     number(row.get(key).with_context(|| format!("missing {key}"))?).with_context(|| key.to_owned())
 }
 fn inflated(reader: impl Read) -> Result<Vec<u8>> {
+    bounded_read(reader, MAX_BYTES)
+}
+fn bounded_read(reader: impl Read, limit: usize) -> Result<Vec<u8>> {
     let mut result = Vec::new();
-    reader.take(MAX_BYTES as u64 + 1).read_to_end(&mut result)?;
-    ensure!(result.len() <= MAX_BYTES, "decoded input is too large");
+    reader.take(limit as u64 + 1).read_to_end(&mut result)?;
+    ensure!(result.len() <= limit, "decoded input is too large");
     Ok(result)
 }
 fn parse_text(text: &str, region: Region) -> Result<Value> {
@@ -117,4 +122,24 @@ fn numbers(v: &Value) -> Result<Vec<u32>> {
         .iter()
         .map(small)
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn expanded_size_is_bounded_even_for_tiny_compressed_inputs() {
+        use std::io::Write;
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        encoder.write_all(&[0; 8192]).unwrap();
+        let compressed = encoder.finish().unwrap();
+        assert!(compressed.len() < 1024);
+        assert!(bounded_read(MultiGzDecoder::new(compressed.as_slice()), 8191).is_err());
+        assert_eq!(
+            bounded_read(MultiGzDecoder::new(compressed.as_slice()), 8192)
+                .unwrap()
+                .len(),
+            8192
+        );
+    }
 }

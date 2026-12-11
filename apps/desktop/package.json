@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "test": "node --test src/box-data.test.js",
+    "test": "node --test src/box-data.test.js && vitest run src/layout.test.js src/import.test.jsx",
     "dev": "vite --host 127.0.0.1 --port 1420 --strictPort",
     "build": "vite build",
     "tauri": "tauri"
@@ -20,6 +20,8 @@
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.0.0",
-    "vite": "^6.0.0"
+    "jsdom": "^26.1.0",
+    "vite": "^6.0.0",
+    "vitest": "^3.2.6"
   }
 }

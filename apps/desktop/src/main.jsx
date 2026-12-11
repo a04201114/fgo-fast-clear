@@ -1,13 +1,30 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import { checkpoint } from "./layout.js";
+import {
+  orientation,
+  readView,
+  saveView,
+  useWindow,
+  rememberScroll,
+  restoreScroll,
+  responsive,
+} from "./useWindow.js";
+import React, {
+  useLayoutEffect,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { createRoot } from "react-dom/client";
 import { isTauri } from "@tauri-apps/api/core";
 import { Phone, DialogSheet, ErrorCard } from "./ui.jsx";
 import { BoxHome, ImportPage, Manual } from "./Box.jsx";
-import { QuestPage, Picker } from "./Quests.jsx";
+import { QuestPage, QuestDetail, RulePicker, Picker } from "./Quests.jsx";
 import { Results, Detail, NearDetail } from "./Results.jsx";
 import { coreNumbers, regions, supportFor, unsure } from "./box-data.js";
 import { backListener, call, tap } from "./platform.js";
 import "./style.css";
+import "./landscape.css";
 
 const profile = "phone";
 const defaults = {
@@ -26,10 +43,12 @@ const titles = {
   box: "Box 匯入",
   quest: "關卡與條件",
   results: "結果與匯出",
+  portable: "去識別 Box",
   chaldea: "匯入備份",
   toplogin: "貼上 Response",
   manual: "手動快選",
   picker: "選關器",
+  rule: "指定條件",
   detail: "陣容詳情",
   near: "養成清單",
 };
@@ -47,8 +66,16 @@ function App() {
   const [region, setRegion] = useState("JP"),
     regionRef = useRef("JP"),
     [ready, init] = useState(false);
-  const [page, pageTo] = useState("box"),
-    [route, sub] = useState(null),
+  const [initial] = useState(readView);
+  const restored = checkpoint(initial || {});
+  const [page, pageTo] = useState(restored.page),
+    [route, sub] = useState(
+      restored.route && restored.route !== "detail"
+        ? { name: restored.route }
+        : null,
+    ),
+    [expanded, expand] = useState(false),
+    [summary, setSummary] = useState(null),
     [sheetState, open] = useState(null),
     [snack, setSnack] = useState(null),
     [msg, setMsg] = useState("");
@@ -59,7 +86,7 @@ function App() {
   const [selected, setSelected] = useState(null),
     [phaseData, setPhase] = useState(null),
     [result, setResult] = useState(null),
-    [dirty, setDirty] = useState(false);
+    [dirty, setDirty] = useState(restored.dirty);
   const [job, start] = useState(null),
     [searchError, setSearchError] = useState(""),
     [compare, setCompare] = useState(null),
@@ -76,8 +103,78 @@ function App() {
     currentCtx = useRef(0),
     backRef = useRef(null),
     content = useRef(null),
-    lastY = useRef(0),
-    firstVisit = useRef(true);
+    right = useRef(null),
+    replayed = useRef(false),
+    firstVisit = useRef(!initial);
+  const full = expanded || ["manual", "toplogin"].includes(route?.name);
+  const screen = useWindow(page, full);
+  const dual = screen.dual && !full;
+  const name = route?.name || page;
+  const activePlan =
+    route?.p || (!route && dual && page === "results" && result?.data.plans[0]);
+  const rightName =
+    route?.name ||
+    (page === "quest"
+      ? selected
+        ? "questInfo"
+        : "picker"
+      : activePlan
+        ? "detail"
+        : "summary");
+  const planIndex = result?.data.plans.indexOf(activePlan);
+  useEffect(() => {
+    if (ready)
+      saveView(
+        checkpoint({ page, dirty, route: route?.name, index: planIndex }),
+      );
+  }, [page, route, dirty, ready, planIndex]);
+  useLayoutEffect(() => {
+    if (expanded && screen.mode === "P") expand(false);
+    for (const el of [content.current, right.current]) restoreScroll(el);
+  }, [
+    screen.mode,
+    screen.first,
+    screen.width,
+    expanded,
+    ready,
+    choices,
+    result,
+    page,
+    rightName,
+    planIndex,
+  ]);
+  useEffect(() => {
+    if (!ready || !responsive || !isTauri()) return;
+    let live = true,
+      timer;
+    async function reconnect() {
+      try {
+        const id = await call("current_search");
+        if (!live || (currentJob.current && !currentJob.current.reconnected))
+          return;
+        if (id != null) {
+          currentJob.current = { id, reconnected: true };
+          start(currentJob.current);
+          timer = setTimeout(reconnect, 500);
+        } else if (currentJob.current?.reconnected) {
+          currentJob.current = null;
+          start(null);
+          await load(regionRef.current, false, true);
+        }
+      } catch {
+        if (live && currentJob.current?.reconnected) {
+          currentJob.current = null;
+          start(null);
+          setSearchError("試算狀態無法取得");
+        }
+      }
+    }
+    reconnect();
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [ready]);
   const prefRegion = prefs.regions[region] || {},
     rules = { ...defaults, ...prefRegion.rules };
   const toast = useCallback((text, action = null, duration = 3200) => {
@@ -103,10 +200,12 @@ function App() {
   }
   function scrollTop() {
     hide(false);
-    lastY.current = 0;
+
     content.current?.scrollTo({ top: 0 });
+    right.current?.scrollTo({ top: 0 });
   }
   function tab(v) {
+    expand(false);
     if (v !== page) {
       prevTab.current = page;
       pageTo(v);
@@ -117,16 +216,19 @@ function App() {
     scrollTop();
   }
   function root() {
+    expand(false);
     guard.current = null;
     sub(null);
     open(null);
     scrollTop();
   }
   function go(name, data = {}) {
+    if (guard.current?.()) return;
     guard.current = null;
+    hide(false);
     sub({ name, ...data });
     open(null);
-    scrollTop();
+    right.current?.scrollTo({ top: 0 });
   }
   function sheet(title, body) {
     open({ title, body });
@@ -148,6 +250,7 @@ function App() {
       invalidate();
       seq.current++;
       phaseSeq.current++;
+      setSummary(null);
       setPlayer(null);
       setChoices(null);
       setCatalog(null);
@@ -210,6 +313,18 @@ function App() {
               JSON.stringify(saved.request.context.rules || {}),
           );
           if (firstVisit.current) pageTo("results");
+          if (
+            restored.route === "detail" &&
+            saved.result.plans[restored.index] &&
+            !replayed.current
+          ) {
+            replayed.current = true;
+            sub({
+              name: "detail",
+              p: saved.result.plans[restored.index],
+              ctx: saved.request.context,
+            });
+          }
         }
         const phase = await call("quest_phase", {
           region: r,
@@ -244,7 +359,23 @@ function App() {
     (async () => {
       try {
         if (isTauri()) {
-          const x = await call("get_preferences");
+          const [x, pending] = await Promise.all([
+            call("get_preferences"),
+            call("box_status"),
+          ]);
+          if (alive && pending) {
+            replayed.current = true;
+            if (pending.format === "manual" && !pending.preview)
+              await call("discard_box", { id: pending.id });
+            else {
+              pageTo("box");
+              sub({
+                name: pending.format === "manual" ? "portable" : pending.format,
+                recovery: pending,
+              });
+              firstVisit.current = false;
+            }
+          }
           if (!alive) return;
           const r = x.active || "JP";
           prefsRef.current = x;
@@ -307,13 +438,23 @@ function App() {
     invalidate();
     const switched = r !== regionRef.current;
     switchRegion(r);
-    pref({ imported: Date.now() }, r);
+    setSummary({ ...draft, revision });
+    const oldRules = prefsRef.current.regions[r]?.rules;
+    pref(
+      {
+        imported: Date.now(),
+        ...(oldRules && draft.previous !== revision
+          ? { rules: { ...oldRules, rear: {} } }
+          : {}),
+      },
+      r,
+    );
     tab("box");
     if (!switched) load(r, false, false);
     tap();
     toast(
       "已匯入 " + draft.servants + " 位從者、" + draft.equips + " 張禮裝",
-      draft.previous
+      draft.previous && draft.previous !== revision
         ? async () => {
             try {
               await call("restore_box", {
@@ -322,7 +463,8 @@ function App() {
                 current: revision,
               });
               invalidate();
-              await load(r, false, false);
+              if (regionRef.current === r) await load(r, false, false);
+              setSummary(null);
               toast("已復原上一份 Box");
             } catch {
               toast("Box 已再次更新，無法復原");
@@ -426,7 +568,12 @@ function App() {
       const data = await compute("search_plans", request);
       if (v !== currentCtx.current) return;
       setResult({ request, data });
-      setDirty(false);
+      setDirty(
+        JSON.stringify({
+          ...defaults,
+          ...prefsRef.current.regions[region]?.rules,
+        }) !== JSON.stringify(request.context.rules),
+      );
       tap();
     } catch (e) {
       if (v === currentCtx.current) setSearchError(searchMessage(e));
@@ -444,9 +591,15 @@ function App() {
       open(null);
       return true;
     }
+    if (expanded) {
+      expand(false);
+      return true;
+    }
     if (route) {
       if (guard.current?.()) return true;
-      root();
+      guard.current = null;
+      sub(null);
+      hide(false);
       return true;
     }
     if (prevTab.current && prevTab.current !== page) {
@@ -520,6 +673,24 @@ function App() {
     sheet(
       "設定與紀錄",
       <>
+        {responsive && (
+          <label>
+            畫面方向
+            <select
+              defaultValue={localStorage.getItem("orientation") || "system"}
+              onChange={(e) => {
+                const mode = e.target.value;
+                orientation(mode)
+                  .then(() => localStorage.setItem("orientation", mode))
+                  .catch(() => toast("無法套用畫面方向"));
+              }}
+            >
+              <option value="system">跟隨系統</option>
+              <option value="portrait">鎖定直向</option>
+              <option value="landscape">鎖定橫向</option>
+            </select>
+          </label>
+        )}
         <h3>資料更新</h3>
         <p>
           {region} · {catalog?.version?.hash || "尚無本機圖鑑"}
@@ -551,6 +722,13 @@ function App() {
     );
   }
   const app = {
+    screen,
+    dual,
+    expanded,
+    expand,
+    activePlan,
+    route,
+    summary,
     region,
     catalog,
     player,
@@ -589,81 +767,87 @@ function App() {
     solve,
     runCompare,
   };
-  const name = route?.name || page,
-    nav = !route && !hideNav;
+  const nav = !full && (!route || dual) && (!hideNav || screen.mode !== "P");
+
+  const more = (
+    <button
+      className="overflow"
+      aria-label="設定與紀錄"
+      onClick={() => {
+        if (!guard.current?.()) menu();
+      }}
+    >
+      ⋯
+    </button>
+  );
+  const backButton = (
+    <button className="back" aria-label="返回" onClick={back}>
+      ‹
+    </button>
+  );
+  const compactNav = screen.compact && nav;
+  const showHeader = !compactNav;
+  const scroll = (e) => {
+    const v = e.currentTarget,
+      n = v.scrollTop;
+    rememberScroll(v);
+    if (screen.mode === "P" && !route) {
+      const last = Number(v.dataset.last || 0);
+      if (n > last + 8 && n + v.clientHeight < v.scrollHeight - 10) hide(true);
+      else if (
+        n < last - 4 ||
+        n <= 8 ||
+        n + v.clientHeight >= v.scrollHeight - 10
+      )
+        hide(false);
+      v.dataset.last = String(n);
+    }
+  };
+  const guardNav = (fn) => () => {
+    if (!guard.current?.()) fn();
+  };
+  const showLeft = !full && (!route || dual);
+  const showRight = !!route || dual;
+  const rail = nav ? screen.rail : 0;
+  const triple = screen.third && !!activePlan;
   return (
     <Phone.Provider value={app}>
-      <div className={"phone " + (nav ? "withNav" : "")}>
-        <header className="appbar">
-          {route ? (
-            <button className="back" aria-label="返回" onClick={back}>
-              ‹
-            </button>
-          ) : (
-            <button className="region" onClick={regionSheet}>
-              {region} ⌄
-            </button>
-          )}
-          <h1>{titles[name]}</h1>
-          <button className="overflow" aria-label="設定與紀錄" onClick={menu}>
-            ⋯
-          </button>
-        </header>
-        <main
-          ref={content}
-          onScroll={(e) => {
-            const v = e.currentTarget,
-              n = v.scrollTop;
-            if (!route) {
-              if (
-                n > lastY.current + 12 &&
-                n + v.clientHeight < v.scrollHeight - 10
-              )
-                hide(true);
-              else if (
-                n < lastY.current - 6 ||
-                n + v.clientHeight >= v.scrollHeight - 10
-              )
-                hide(false);
-            }
-            lastY.current = n;
-          }}
-        >
-          <ErrorCard>
-            {msg && (
-              <>
-                {msg}{" "}
-                <button aria-label="關閉提示" onClick={() => setMsg("")}>
-                  ×
-                </button>
-              </>
-            )}
-          </ErrorCard>
-          {name === "box" ? (
-            <BoxHome />
-          ) : name === "quest" ? (
-            <QuestPage />
-          ) : name === "results" ? (
-            <Results />
-          ) : name === "manual" ? (
-            <Manual />
-          ) : name === "picker" ? (
-            <Picker />
-          ) : name === "detail" ? (
-            <Detail {...route} />
-          ) : name === "near" ? (
-            <NearDetail {...route} />
-          ) : (
-            <ImportPage key={name} source={name} />
-          )}
-        </main>
+      <div
+        className={[
+          "phone",
+          responsive ? "adaptive" : "",
+          nav ? "withNav" : "",
+          rail ? "sideNav" : "",
+          dual ? "dual" : "",
+          screen.compact ? "compactWindow" : "",
+          screen.ime ? "keyboard" : "",
+          screen.focusOnly ? "focusOnly" : "",
+          triple ? "triple" : "",
+          full ? "fullFlow" : "",
+          full && screen.dual ? "splitFlow" : "",
+        ].join(" ")}
+        data-mode={screen.mode}
+        data-page={page}
+        data-route={name}
+        style={{
+          "--rail": rail + "px",
+          "--first": screen.first + "px",
+          "--third": triple ? "372px" : "0px",
+        }}
+      >
         {nav && (
           <nav aria-label="主導覽">
+            {compactNav && (
+              <button className="region" onClick={guardNav(regionSheet)}>
+                {region} ⌄
+              </button>
+            )}
             {baseTabs.map(([id, icon, label]) => (
               <button
                 key={id}
+                aria-label={label}
                 aria-current={page === id ? "page" : undefined}
-                onClick={() => tab(id)}
+                onClick={guardNav(() => tab(id))}
               >
                 <b aria-hidden="true">{icon}</b>
                 <span>
@@ -674,14 +858,107 @@ function App() {
                       : " ✓"
                     : id === "quest" && selected
                       ? " ✓"
-                      : id === "results" && job
-                        ? " …"
+                      : id === "results"
+                        ? job
+                          ? " …"
+                          : dirty
+                            ? " •"
+                            : ""
                         : ""}
                 </span>
               </button>
             ))}
+            {compactNav && (
+              <button
+                className="overflow"
+                aria-label="設定與紀錄"
+                onClick={guardNav(menu)}
+              >
+                ⋯
+              </button>
+            )}
           </nav>
         )}
+        {showHeader && (
+          <header className="appbar">
+            {route && !dual ? (
+              backButton
+            ) : (
+              <button className="region" onClick={guardNav(regionSheet)}>
+                {region} ⌄
+              </button>
+            )}
+            <h1>{titles[dual ? page : name]}</h1>
+            {more}
+          </header>
+        )}
+        <div className="panes">
+          <main
+            ref={content}
+            hidden={!showLeft}
+            data-view={page}
+            onScroll={scroll}
+          >
+            <ErrorCard>
+              {msg && (
+                <>
+                  {msg}{" "}
+                  <button aria-label="關閉提示" onClick={() => setMsg("")}>
+                    ×
+                  </button>
+                </>
+              )}
+            </ErrorCard>
+            {page === "box" ? (
+              <BoxHome />
+            ) : page === "quest" ? (
+              <QuestPage />
+            ) : (
+              <Results />
+            )}
+          </main>
+          <main
+            ref={right}
+            hidden={!showRight}
+            data-view={rightName}
+            onScroll={scroll}
+          >
+            {dual && route && (
+              <div className="line paneHeading">
+                {backButton}
+                <h3>{titles[name]}</h3>
+              </div>
+            )}
+            {name === "manual" ? (
+              <Manual />
+            ) : rightName === "picker" && showRight ? (
+              <Picker />
+            ) : rightName === "questInfo" && dual ? (
+              <QuestDetail />
+            ) : name === "rule" ? (
+              <RulePicker key={route.field || route.slot} {...route} />
+            ) : activePlan ? (
+              <Detail
+                key={planIndex}
+                p={activePlan}
+                ctx={route?.ctx || result.request.context}
+              />
+            ) : name === "near" ? (
+              <NearDetail {...route} />
+            ) : route ? (
+              <ImportPage
+                key={name + (route.recovery?.id ?? "")}
+                source={name}
+                recovery={route.recovery}
+                autoPick={route.autoPick}
+              />
+            ) : dual && page === "box" ? (
+              <BoxHome summaryOnly />
+            ) : dual && page === "results" ? (
+              <p>選取陣容以檢視詳情。</p>
+            ) : null}
+          </main>
+        </div>
         {snack && (
           <div role="status" className="snack">
             {snack.text}

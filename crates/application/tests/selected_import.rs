@@ -76,7 +76,7 @@ fn five_selected_offline_exports_commit_from_file_and_one_shot_http() {
         assert!(upload(&st, &input).starts_with("HTTP/1.1 200"));
         let done = settle(&bridge);
         assert_eq!(done.phase, Phase::Completed);
-        assert!(done.revision.unwrap() > id);
+        assert_eq!(done.revision, Some(id));
         assert!(done.upload_url.is_none());
         assert!(TcpStream::connect(st.address.unwrap()).is_err());
         let out = b.store.player(r, "local box").unwrap().unwrap();
@@ -175,4 +175,161 @@ fn local_tls_serves_only_its_own_public_certificate() {
     assert_eq!(reply.split_once("\r\n\r\n").unwrap().1, pem);
     assert_eq!(bridge.status().phase, Phase::Listening);
     bridge.stop();
+}
+
+#[test]
+fn portable_round_trip_discards_identifiers_and_rolls_back_revocation() {
+    let (db, b) = setup(&[Region::JP]);
+    let mut q = selection(Region::JP);
+    let mut raw: serde_json::Value =
+        serde_json::from_slice(&import_fixture("selected-JP.json")).unwrap();
+    let marker = "PRIVATE-SYNTHETIC-STRING";
+    raw["cookie"] = marker.into();
+    raw["cache"]["replaced"]["userSvt"][0]["id"] = 98765432101234u64.into();
+    raw["cache"]["replaced"]["userSvt"][0]["nickname"] = marker.into();
+    raw["cache"]["replaced"]["userGame"][0]["session"] = marker.into();
+    raw["cache"]["replaced"]["userSvt"][0]["exp"] = 64.into();
+    let input = serde_json::to_vec(&raw).unwrap();
+    let id = b.import_selected(&q, &input).unwrap();
+    assert_eq!(id, b.import_selected(&q, &input).unwrap());
+    let p = b.store.player(q.region, &q.profile).unwrap().unwrap();
+    let file = export_box(&p).unwrap();
+    for secret in [
+        marker,
+        "98765432101234",
+        "local box",
+        "profile",
+        "nickname",
+        "session",
+    ] {
+        assert!(!file.contains(secret));
+    }
+    q.format = Format::Portable;
+    q.profile = "other".into();
+    let clean = b.project_box(&q, file.as_bytes()).unwrap();
+    assert_eq!(clean.servant_exp, p.servant_exp);
+    assert_eq!(clean.servants, p.servants);
+    assert_eq!(export_box(&clean).unwrap(), file);
+    let checks = std::cell::Cell::new(0);
+    assert!(b
+        .store
+        .import_player(&clean, || {
+            checks.set(checks.get() + 1);
+            checks.get() == 1
+        })
+        .is_err());
+    assert_eq!(checks.get(), 2);
+    assert!(b.store.player(q.region, &q.profile).unwrap().is_none());
+    b.import_selected(&q, file.as_bytes()).unwrap();
+    let mut changed: serde_json::Value = serde_json::from_str(&file).unwrap();
+    changed["token"] = marker.into();
+    assert!(!b
+        .import_selected(&q, changed.to_string().as_bytes())
+        .unwrap_err()
+        .to_string()
+        .contains(marker));
+    assert!(b.store.save_player_if_current(&clean, None).is_err());
+    assert_eq!(
+        b.store.player(q.region, &q.profile).unwrap().unwrap(),
+        clean
+    );
+    drop(b);
+    for suffix in ["", "-wal", "-shm", "-journal"] {
+        if let Ok(bytes) = std::fs::read(format!("{}{suffix}", db.0.display())) {
+            for secret in [marker, "98765432101234"] {
+                assert!(!bytes.windows(secret.len()).any(|v| v == secret.as_bytes()));
+            }
+        }
+    }
+}
+
+#[test]
+fn untrusted_synthetic_loopback_tls_releases_resources() {
+    use rustls::{ClientConfig, ClientConnection, Error, RootCertStore, StreamOwned};
+    let mut bridge = Bridge::default();
+    let s = bridge
+        .start(0, true, |_| panic!("untrusted upload"))
+        .unwrap();
+    let config = ClientConfig::builder()
+        .with_root_certificates(RootCertStore::empty())
+        .with_no_client_auth();
+    let conn = ClientConnection::new(std::sync::Arc::new(config), "localhost".try_into().unwrap())
+        .unwrap();
+    let mut tls = StreamOwned::new(conn, TcpStream::connect(s.address.unwrap()).unwrap());
+    let err = tls.write_all(b"synthetic").unwrap_err();
+    assert!(matches!(
+        err.get_ref().and_then(|e| e.downcast_ref::<Error>()),
+        Some(Error::InvalidCertificate(_))
+    ));
+    drop(tls);
+    let done = settle(&bridge);
+    assert_eq!(done.phase, Phase::Failed);
+    assert!(done.cert_pem.is_none() && done.upload_url.is_none());
+}
+
+#[test]
+fn fixed_connect_fixture_carries_tls_to_only_the_synthetic_listener() {
+    use rustls::{
+        pki_types::{pem::PemObject, CertificateDer},
+        ClientConfig, ClientConnection, RootCertStore, StreamOwned,
+    };
+    use std::net::Shutdown;
+    // No address parser or connection routing. Both ends are created by this test.
+    let mut server = Bridge::default();
+    let target = server
+        .start(0, true, |bytes| {
+            assert_eq!(bytes, b"synthetic");
+            Ok(7)
+        })
+        .unwrap();
+    let endpoint = target.address.unwrap();
+    let mut upstream = TcpStream::connect(endpoint).unwrap();
+    let pair = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut client = TcpStream::connect(pair.local_addr().unwrap()).unwrap();
+    let (mut socket, _) = pair.accept().unwrap();
+    drop(pair);
+    for s in [&client, &upstream, &socket] {
+        s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    }
+    let request = b"CONNECT synthetic.invalid:443 HTTP/1.1\r\n\r\n";
+    let reply = b"HTTP/1.1 200 OK\r\n\r\n";
+    client.write_all(request).unwrap();
+    let mut head = vec![0; request.len()];
+    socket.read_exact(&mut head).unwrap();
+    assert_eq!(&head, request);
+    socket.write_all(reply).unwrap();
+    let mut head = vec![0; reply.len()];
+    client.read_exact(&mut head).unwrap();
+    assert_eq!(&head, reply);
+    let mut source = socket.try_clone().unwrap();
+    let mut sink = upstream.try_clone().unwrap();
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            let _ = std::io::copy(&mut source, &mut sink);
+            let _ = sink.shutdown(Shutdown::Write);
+        });
+        scope.spawn(move || {
+            let _ = std::io::copy(&mut upstream, &mut socket);
+            let _ = socket.shutdown(Shutdown::Write);
+        });
+        let mut roots = RootCertStore::empty();
+        roots
+            .add(CertificateDer::from_pem_slice(target.cert_pem.unwrap().as_bytes()).unwrap())
+            .unwrap();
+        let config = ClientConfig::builder()
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        let conn =
+            ClientConnection::new(std::sync::Arc::new(config), "localhost".try_into().unwrap())
+                .unwrap();
+        let mut tls = StreamOwned::new(conn, client);
+        let path = target.upload_url.unwrap();
+        let suffix = path.split_once("/import/").unwrap().1;
+        write!(tls,"POST /import/{suffix} HTTP/1.1\r\nHost: {endpoint}\r\nContent-Type: application/octet-stream\r\nContent-Length: 9\r\n\r\nsynthetic").unwrap();
+        tls.flush().unwrap();
+        let mut status = [0; 12];
+        tls.read_exact(&mut status).unwrap();
+        assert_eq!(&status, b"HTTP/1.1 200");
+    });
+    assert_eq!(settle(&server).revision, Some(7));
 }

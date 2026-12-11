@@ -32,6 +32,16 @@ impl Drop for ActiveJob<'_> {
 }
 
 #[tauri::command]
+fn current_search(jobs: State<'_, Jobs>) -> Reply<Option<u32>> {
+    Ok(jobs
+        .active
+        .lock()
+        .map_err(error)?
+        .as_ref()
+        .map(|(id, _)| *id))
+}
+
+#[tauri::command]
 fn cancel_search(jobs: State<'_, Jobs>, job_id: u32) -> Reply<bool> {
     let active = jobs.active.lock().map_err(error)?;
     if let Some((_, flag)) = active.as_ref().filter(|(id, _)| *id == job_id) {
@@ -374,12 +384,21 @@ fn register<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> 
             documents::picker_catalog,
             documents::get_preferences,
             documents::set_preferences,
+            #[cfg(not(target_os = "android"))]
+            documents::export_portable,
+            documents::begin_box,
+            documents::box_status,
+            documents::stage_box,
             documents::prepare_box,
             documents::commit_box,
             documents::discard_box,
             documents::restore_box,
             #[cfg(target_os = "android")]
             share::share_fga,
+            #[cfg(target_os = "android")]
+            share::screen_mode,
+            #[cfg(target_os = "android")]
+            share::pick_document,
             catalog_status,
             refresh_catalog,
             catalog_data,
@@ -392,6 +411,7 @@ fn register<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> 
             check_constraints,
             simulate_plan,
             search_plans,
+            current_search,
             cancel_search,
             saved_search,
             compare_bonuses,

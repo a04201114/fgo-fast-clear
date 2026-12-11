@@ -15,7 +15,7 @@ const safeKeys = new Set(
 export function maskedPrefix(bytes) {
   const prefix = new TextDecoder().decode(bytes.subarray(0, 2048));
   let output = "";
-  for (let i = 0; i < prefix.length; ) {
+  for (let i = 0; i < prefix.length;) {
     const c = prefix[i++];
     if (c === '"') {
       const start = i;
@@ -52,6 +52,17 @@ export function inspectBox(bytes, source) {
   }
   if (!doc || Array.isArray(doc) || typeof doc !== "object")
     throw new Error("請選擇 JSON 物件");
+  if (source === "portable") {
+    if (
+      doc.box_version !== 1 ||
+      typeof doc.region !== "string" ||
+      !Object.hasOwn(regions, doc.region) ||
+      !Array.isArray(doc.servants) ||
+      !Array.isArray(doc.equips)
+    )
+      throw new Error("請選擇去識別 Box v1");
+    return { region: doc.region };
+  }
   if (source === "chaldea") {
     if (
       Number(doc.version) !== 4 ||
@@ -63,7 +74,10 @@ export function inspectBox(bytes, source) {
       if (!user || Array.isArray(user) || typeof user !== "object")
         throw new Error("備份內的帳號格式不正確");
       const code = user.region === undefined ? "JP" : user.region;
-      if (typeof code !== "string" || !Object.hasOwn(regions, code.toUpperCase()))
+      if (
+        typeof code !== "string" ||
+        !Object.hasOwn(regions, code.toUpperCase())
+      )
         throw new Error("檔案內有未支援的服別");
       const region = code.toUpperCase();
       return { index, region, count: Object.keys(user?.servants || {}).length };

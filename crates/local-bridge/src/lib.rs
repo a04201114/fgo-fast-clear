@@ -22,6 +22,7 @@ pub enum Phase {
     Completed,
     Failed,
     Cancelled,
+    TimedOut,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Status {
@@ -104,12 +105,29 @@ impl Bridge {
         tls: bool,
         commit: impl FnOnce(&[u8]) -> Result<i64> + Send + 'static,
     ) -> Result<Status> {
+        self.start_guarded(port, tls, |data, _| commit(data))
+    }
+    pub fn start_guarded(
+        &mut self,
+        port: u16,
+        tls: bool,
+        commit: impl FnOnce(&[u8], &dyn Fn() -> bool) -> Result<i64> + Send + 'static,
+    ) -> Result<Status> {
+        self.start_for(port, tls, Duration::from_secs(300), commit)
+    }
+    fn start_for(
+        &mut self,
+        port: u16,
+        tls: bool,
+        ttl: Duration,
+        commit: impl FnOnce(&[u8], &dyn Fn() -> bool) -> Result<i64> + Send + 'static,
+    ) -> Result<Status> {
         ensure!(
             !matches!(self.status().phase, Phase::Listening | Phase::Importing),
             "import listener already running"
         );
         self.join();
-        let result = self.launch(port, tls, commit);
+        let result = self.launch(port, tls, Instant::now() + ttl, commit);
         if let Err(e) = &result {
             *self.status.lock().unwrap() = Status {
                 phase: Phase::Failed,
@@ -123,7 +141,8 @@ impl Bridge {
         &mut self,
         port: u16,
         tls: bool,
-        commit: impl FnOnce(&[u8]) -> Result<i64> + Send + 'static,
+        deadline: Instant,
+        commit: impl FnOnce(&[u8], &dyn Fn() -> bool) -> Result<i64> + Send + 'static,
     ) -> Result<Status> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
         listener.set_nonblocking(true)?;
@@ -152,98 +171,124 @@ impl Bridge {
         };
         *self.status.lock().unwrap() = st.clone();
         let cancel = Arc::new(AtomicBool::new(false));
-        let active = Arc::new(Mutex::new(None));
+        let active = Arc::new(Mutex::new(None::<TcpStream>));
         let stop = cancel.clone();
         let socket = active.clone();
         let status = self.status.clone();
         let handle = thread::Builder::new()
             .name("selected-box-import".into())
             .spawn(move || {
-                let outcome = (|| -> Result<Option<i64>> {
-                    let mut commit = Some(commit);
-                    while !stop.load(Ordering::Acquire) {
-                        match listener.accept() {
-                            Ok((stream, peer)) => {
-                                ensure!(peer.ip().is_loopback(), "non-loopback connection");
-                                stream.set_nonblocking(false)?;
-                                stream.set_read_timeout(Some(Duration::from_secs(4)))?;
-                                stream.set_write_timeout(Some(Duration::from_secs(2)))?;
-                                *socket.lock().unwrap() = Some(stream.try_clone()?);
-                                if stop.load(Ordering::Acquire) {
-                                    break;
-                                }
-                                let mut io: Box<dyn ReadWrite> = if let Some(c) = &config {
-                                    Box::new(rustls::StreamOwned::new(
-                                        rustls::ServerConnection::new(c.clone())?,
-                                        stream,
-                                    ))
-                                } else {
-                                    Box::new(stream)
-                                };
-                                let body = read_request(&mut *io, addr, &path, pem.as_deref());
-                                match body {
-                                    Ok(None) => {
-                                        io.finish();
-                                    }
-                                    Ok(Some(bytes)) => {
-                                        if stop.load(Ordering::Acquire) {
-                                            break;
-                                        }
-                                        status.lock().unwrap().phase = Phase::Importing;
-                                        let r = commit.take().unwrap()(&bytes);
-                                        let _ = respond(
-                                            &mut *io,
-                                            if r.is_ok() {
-                                                "200 OK"
-                                            } else {
-                                                "422 Unprocessable Entity"
-                                            },
-                                            "text/plain",
-                                            if r.is_ok() {
-                                                b"Imported"
-                                            } else {
-                                                b"Invalid Box"
-                                            },
-                                        );
-                                        io.finish();
-                                        return r.map(Some);
-                                    }
-                                    Err(e) => {
-                                        let _ = respond(
-                                            &mut *io,
-                                            "400 Bad Request",
-                                            "text/plain",
-                                            b"Invalid upload",
-                                        );
-                                        io.finish();
-                                        return Err(e);
-                                    }
-                                }
-                                *socket.lock().unwrap() = None;
-                            }
-                            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                                thread::sleep(Duration::from_millis(10))
-                            }
-                            Err(e) => return Err(e.into()),
+                // An absolute deadline also interrupts a blocked TLS handshake or a trickle upload.
+                let valid = || !stop.load(Ordering::Acquire) && Instant::now() < deadline;
+                let outcome = thread::scope(|scope| {
+                    let timer = scope.spawn(|| {
+                        while valid() {
+                            thread::park_timeout(
+                                deadline.saturating_duration_since(Instant::now()),
+                            );
                         }
-                    }
-                    Ok(None)
-                })();
-                drop(listener);
-                *socket.lock().unwrap() = None;
+                        if let Some(s) = socket.lock().unwrap().as_ref() {
+                            let _ = s.shutdown(Shutdown::Both);
+                        }
+                    });
+                    let result = (|| -> Result<Option<i64>> {
+                        let mut commit = Some(commit);
+                        while valid() {
+                            match listener.accept() {
+                                Ok((stream, peer)) => {
+                                    ensure!(peer.ip().is_loopback(), "non-loopback connection");
+                                    stream.set_nonblocking(false)?;
+                                    stream.set_read_timeout(Some(Duration::from_secs(4)))?;
+                                    stream.set_write_timeout(Some(Duration::from_secs(2)))?;
+                                    *socket.lock().unwrap() = Some(stream.try_clone()?);
+                                    if !valid() {
+                                        break;
+                                    }
+                                    let mut io: Box<dyn ReadWrite> = if let Some(c) = &config {
+                                        Box::new(rustls::StreamOwned::new(
+                                            rustls::ServerConnection::new(c.clone())?,
+                                            stream,
+                                        ))
+                                    } else {
+                                        Box::new(stream)
+                                    };
+                                    let body = read_request(&mut *io, addr, &path, pem.as_deref());
+                                    match body {
+                                        Ok(None) => {
+                                            io.finish();
+                                        }
+                                        Ok(Some(bytes)) => {
+                                            if !valid() {
+                                                break;
+                                            }
+                                            drop(listener);
+                                            *status.lock().unwrap() = Status {
+                                                phase: Phase::Importing,
+                                                ..Default::default()
+                                            };
+                                            let r = commit.take().unwrap()(&bytes, &valid);
+                                            drop(bytes);
+                                            let _ = respond(
+                                                &mut *io,
+                                                if r.is_ok() {
+                                                    "200 OK"
+                                                } else {
+                                                    "422 Unprocessable Entity"
+                                                },
+                                                "text/plain",
+                                                if r.is_ok() {
+                                                    b"Imported"
+                                                } else {
+                                                    b"Invalid Box"
+                                                },
+                                            );
+                                            io.finish();
+                                            return r.map(Some);
+                                        }
+                                        Err(e) => {
+                                            let _ = respond(
+                                                &mut *io,
+                                                "400 Bad Request",
+                                                "text/plain",
+                                                b"Invalid upload",
+                                            );
+                                            io.finish();
+                                            return Err(e);
+                                        }
+                                    }
+                                    *socket.lock().unwrap() = None;
+                                }
+                                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                                    thread::sleep(Duration::from_millis(10))
+                                }
+                                Err(e) => return Err(e.into()),
+                            }
+                        }
+                        Ok(None)
+                    })();
+                    *socket.lock().unwrap() = None;
+                    let cancelled = stop.swap(true, Ordering::AcqRel);
+                    timer.thread().unpark();
+                    (result, cancelled)
+                });
+                let (outcome, cancelled) = outcome;
                 *status.lock().unwrap() = match outcome {
                     Ok(Some(rev)) => Status {
                         phase: Phase::Completed,
                         revision: Some(rev),
                         ..Status::default()
                     },
-                    _ if stop.load(Ordering::Acquire) => Status {
+                    _ if Instant::now() >= deadline => Status {
+                        phase: Phase::TimedOut,
+                        ..Default::default()
+                    },
+                    _ if cancelled => Status {
                         phase: Phase::Cancelled,
                         ..Status::default()
                     },
-                    Err(e) => Status {
+                    Err(_) => Status {
                         phase: Phase::Failed,
-                        error: Some(e.to_string()),
+                        error: Some("Invalid upload or connection failed".into()),
                         ..Status::default()
                     },
                     Ok(None) => Status {
@@ -301,7 +346,7 @@ fn read_request(
     addr: SocketAddr,
     path: &str,
     pem: Option<&str>,
-) -> Result<Option<Vec<u8>>> {
+) -> Result<Option<zeroize::Zeroizing<Vec<u8>>>> {
     let mut reader = BufReader::new(io);
     let mut buf = Vec::new();
     let deadline = Instant::now() + Duration::from_secs(20);
@@ -371,7 +416,7 @@ fn read_request(
         .context("content length required")?
         .parse()?;
     ensure!((1..=LIMIT).contains(&count), "invalid upload size");
-    let mut body = Vec::new();
+    let mut body = zeroize::Zeroizing::new(Vec::new());
     let mut block = [0u8; 16384];
     while body.len() < count {
         ensure!(Instant::now() < deadline, "upload timed out");
@@ -383,4 +428,28 @@ fn read_request(
         body.extend_from_slice(&block[..n]);
     }
     Ok(Some(body))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn absolute_timeout_closes_idle_and_partial_requests() {
+        for slow in [false, true] {
+            let mut bridge = Bridge::default();
+            let addr = bridge
+                .start_for(0, false, Duration::from_millis(150), |_, _| {
+                    panic!("unexpected body")
+                })
+                .unwrap()
+                .address
+                .unwrap();
+            let _client = slow.then(|| TcpStream::connect(addr).unwrap());
+            bridge.join();
+            let s = bridge.status();
+            assert_eq!(s.phase, Phase::TimedOut);
+            assert!(s.address.is_none() && s.upload_url.is_none() && s.cert_pem.is_none());
+            assert!(TcpStream::connect(addr).is_err());
+        }
+    }
 }

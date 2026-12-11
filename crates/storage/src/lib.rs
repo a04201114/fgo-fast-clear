@@ -174,6 +174,21 @@ impl Store {
         snapshot: &PlayerSnapshot,
         expected: Option<i64>,
     ) -> Result<i64> {
+        self.commit_import(snapshot, Some(expected), || true)
+    }
+    pub fn import_player(
+        &self,
+        snapshot: &PlayerSnapshot,
+        valid: impl Fn() -> bool,
+    ) -> Result<i64> {
+        self.commit_import(snapshot, None, valid)
+    }
+    pub fn commit_import(
+        &self,
+        snapshot: &PlayerSnapshot,
+        expected: Option<Option<i64>>,
+        valid: impl Fn() -> bool,
+    ) -> Result<i64> {
         let transaction = rusqlite::Transaction::new_unchecked(
             &self.db,
             rusqlite::TransactionBehavior::Immediate,
@@ -183,8 +198,18 @@ impl Store {
             params![snapshot.region.code(), snapshot.profile],
             |row| row.get(0),
         )?;
-        ensure!(revision == expected, "Box changed; reopen import preview");
+        ensure!(
+            expected.is_none_or(|r| revision == r),
+            "Box changed; reopen import preview"
+        );
+        ensure!(valid(), "import stopped");
+        if let Some(rev) = revision {
+            if self.player(snapshot.region, &snapshot.profile)?.as_ref() == Some(snapshot) {
+                return Ok(rev);
+            }
+        }
         let revision = self.save_player(snapshot)?;
+        ensure!(valid(), "import stopped");
         transaction.commit()?;
         Ok(revision)
     }

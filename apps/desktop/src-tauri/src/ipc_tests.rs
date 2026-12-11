@@ -75,9 +75,12 @@ fn private_paste_projects_only_training_and_never_echoes_invalid_data() {
     raw["cache"]["replaced"]["userSvt"][0]["token"] = json!(marker);
     let mut headers = tauri::http::HeaderMap::new();
     headers.insert("x-fgo-region", "NA".parse().unwrap());
-    headers.insert("x-fgo-draft", "12".parse().unwrap());
+
     headers.insert("x-fgo-format", "toplogin".parse().unwrap());
-    let prepare = |v: &Value, android: bool| {
+    let begin = || invoke(&w, "begin_box", json!({"format":"toplogin"})).unwrap();
+    let prepare = |v: &Value, android: bool, id: &Value| {
+        let mut headers = headers.clone();
+        headers.insert("x-fgo-draft", id.to_string().parse().unwrap());
         let body = if android {
             tauri::ipc::InvokeBody::Json(json!({"document": v.to_string()}))
         } else {
@@ -85,8 +88,18 @@ fn private_paste_projects_only_training_and_never_echoes_invalid_data() {
         };
         wire(&w, "prepare_box", body, headers.clone())
     };
-    let summary = prepare(&raw, true).unwrap();
-    assert_eq!(summary, prepare(&raw, false).unwrap());
+    let id = begin();
+    let mut summary = prepare(&raw, true, &id).unwrap();
+    assert!(prepare(&raw, false, &id).is_err());
+    invoke(&w, "discard_box", json!({"id":id})).unwrap();
+    assert!(invoke(&w, "commit_box", json!({"id":id})).is_err());
+    let id = begin();
+    summary["id"] = id.clone();
+    assert_eq!(summary, prepare(&raw, false, &id).unwrap());
+    assert_eq!(
+        invoke(&w, "box_status", json!({})).unwrap()["preview"],
+        summary
+    );
     assert_eq!(summary["servants"], 1);
     assert!(!summary.to_string().contains(marker));
     assert!(invoke(
@@ -96,18 +109,46 @@ fn private_paste_projects_only_training_and_never_echoes_invalid_data() {
     )
     .unwrap()
     .is_null());
-    invoke(&w, "commit_box", json!({"id":12})).unwrap();
+    invoke(&w, "commit_box", json!({"id":id})).unwrap();
+    assert!(invoke(&w, "commit_box", json!({"id":id})).is_err());
+    let portable = invoke(&w, "export_portable", json!({"region":"NA"})).unwrap();
+    assert!(!portable.to_string().contains(marker));
+    let next = invoke(&w, "begin_box", json!({"format":"portable"})).unwrap();
+    let doc: Value = serde_json::from_str(portable.as_str().unwrap()).unwrap();
+    let mut stage_headers = headers.clone();
+    stage_headers.insert("x-fgo-draft", next.to_string().parse().unwrap());
+    let meta = wire(
+        &w,
+        "stage_box",
+        tauri::ipc::InvokeBody::Json(json!({"document":doc.to_string()})),
+        stage_headers.clone(),
+    )
+    .unwrap();
+    assert_eq!(meta["region"], "NA");
+    assert_eq!(invoke(&w, "box_status", json!({})).unwrap()["meta"], meta);
+    let draft = wire(
+        &w,
+        "prepare_box",
+        tauri::ipc::InvokeBody::Json(json!({})),
+        stage_headers,
+    )
+    .unwrap();
+    assert_eq!(draft["servants"], 1);
+    invoke(&w, "commit_box", json!({"id":next})).unwrap();
     let p = invoke(
         &w,
         "player_snapshot",
         json!({"profile":"phone","region":"NA"}),
     )
     .unwrap();
-    assert_eq!(p["origin"], "Toplogin");
+    assert_eq!(p["origin"], "Portable");
     assert!(!p.to_string().contains(marker));
     raw["cache"]["replaced"]["userSvt"][0]["lv"] = json!(marker);
     for android in [true, false] {
-        assert!(!prepare(&raw, android).unwrap_err().to_string().contains(marker));
+        assert!(!prepare(&raw, android, &begin())
+            .unwrap_err()
+            .to_string()
+            .contains(marker));
     }
     drop(w);
     drop(app);
@@ -162,7 +203,7 @@ fn actual_registered_json_commands_open_same_database_and_replay() {
             json!({"request":{"selection":fixture::selection(),"bytes":fixture::BOX}})
         )
         .as_i64(),
-        Some(2)
+        Some(1)
     );
     assert!(call(
         "player_snapshot",
@@ -198,7 +239,7 @@ fn actual_registered_json_commands_open_same_database_and_replay() {
         json!({"request":{"context":context,"search":{"parties":[party],"scripts":[trimmed]}}}),
     );
     let saved = call("saved_search", history.clone());
-    assert_eq!(saved["box_revision"], 2);
+    assert_eq!(saved["box_revision"], 1);
     assert_eq!(saved["result"], logged);
     assert!(saved["result"]["plans"][0]["deleted"][0]["reason"].is_string());
     assert_eq!(

@@ -371,6 +371,7 @@ pub struct DropSample {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum Origin {
+    Portable,
     Toplogin,
     ChaldeaV4,
     Manual,

@@ -36,25 +36,7 @@ export function QuestPage() {
         </span>
         <b>›</b>
       </button>
-      {p && (
-        <section className="panel">
-          {p.stages.map((w) => (
-            <p className="wave" key={w.wave}>
-              <b>W{w.wave}</b>
-              {w.enemies.length
-                ? w.enemies
-                    .map(
-                      (e) =>
-                        (classes[e.svt?.className] || e.svt?.className) +
-                        " " +
-                        e.hp.toLocaleString(),
-                    )
-                    .join(" / ")
-                : "該服未提供敵方資料"}
-            </p>
-          ))}
-        </section>
-      )}
+      {p && !a.dual && <QuestDetail />}
       <Section title="加成與後排" summary={(r.event_slots || 0) + " 加成"} open>
         <div className="segments">
           {[
@@ -97,28 +79,38 @@ export function QuestPage() {
           max={100}
           onChange={(n) => set({ qp_per_mille: n * 10 })}
         />
-        {[1, 2, 3].map((i) => (
-          <label key={i}>
-            後排 {i}
-            <select
-              value={r.rear?.[i] || ""}
-              onChange={(e) => {
-                const next = { ...r.rear };
-                if (e.target.value) next[i] = e.target.value;
-                else delete next[i];
-                set({ rear: next });
-              }}
+        {[1, 2, 3].map((i) =>
+          a.dual ? (
+            <button
+              className="serverRow"
+              key={i}
+              onClick={() => a.go("rule", { slot: i })}
             >
-              <option value="">不鎖定</option>
-              {Object.entries(a.player?.servants || {}).map(([k, v]) => (
-                <option key={k} value={k}>
-                  {units.find((s) => s.id === v.card.id)?.name || v.card.id} ·{" "}
-                  {k}
-                </option>
-              ))}
-            </select>
-          </label>
-        ))}
+              後排 {i} · {r.rear?.[i] || "不鎖定"} ›
+            </button>
+          ) : (
+            <label key={i}>
+              後排 {i}
+              <select
+                value={r.rear?.[i] || ""}
+                onChange={(e) => {
+                  const next = { ...r.rear };
+                  if (e.target.value) next[i] = e.target.value;
+                  else delete next[i];
+                  set({ rear: next });
+                }}
+              >
+                <option value="">不鎖定</option>
+                {Object.entries(a.player?.servants || {}).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {units.find((s) => s.id === v.card.id)?.name || v.card.id} ·{" "}
+                    {k}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ),
+        )}
       </Section>
       <Section
         title="御主 Cost"
@@ -145,40 +137,61 @@ export function QuestPage() {
         title="助戰條件"
         summary={r.support_servant ? "指定從者" : "自動"}
       >
-        <label>
-          助戰從者
-          <select
-            value={r.support_servant || ""}
-            onChange={(e) =>
-              set({ support_servant: Number(e.target.value) || null })
-            }
-          >
-            <option value="">自動選擇</option>
-            {units
-              .filter((x) => x.np)
-              .map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.name}
-                </option>
-              ))}
-          </select>
-        </label>
-        <label>
-          助戰禮裝
-          <select
-            value={r.support_ce || ""}
-            onChange={(e) =>
-              set({ support_ce: Number(e.target.value) || null })
-            }
-          >
-            <option value="">不限</option>
-            {ces.map((x) => (
-              <option key={x.id} value={x.id}>
-                {x.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        {a.dual ? (
+          <>
+            <button
+              className="serverRow"
+              onClick={() => a.go("rule", { field: "support_servant" })}
+            >
+              助戰從者 ·{" "}
+              {units.find((u) => u.id === r.support_servant)?.name || "自動"} ›
+            </button>
+            <button
+              className="serverRow"
+              onClick={() => a.go("rule", { field: "support_ce" })}
+            >
+              助戰禮裝 ·{" "}
+              {ces.find((u) => u.id === r.support_ce)?.name || "不限"} ›
+            </button>
+          </>
+        ) : (
+          <>
+            <label>
+              助戰從者
+              <select
+                value={r.support_servant || ""}
+                onChange={(e) =>
+                  set({ support_servant: Number(e.target.value) || null })
+                }
+              >
+                <option value="">自動選擇</option>
+                {units
+                  .filter((x) => x.np)
+                  .map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <label>
+              助戰禮裝
+              <select
+                value={r.support_ce || ""}
+                onChange={(e) =>
+                  set({ support_ce: Number(e.target.value) || null })
+                }
+              >
+                <option value="">不限</option>
+                {ces.map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </>
+        )}
         <label className="check">
           <input
             type="checkbox"
@@ -299,6 +312,82 @@ export function QuestPage() {
   );
 }
 
+export function RulePicker({ slot, field }) {
+  const a = usePhone();
+  const [filter, search] = useState("");
+  const units = a.choices?.servants || [];
+  const rows = slot
+    ? Object.entries(a.player?.servants || {}).map(([id, s]) => ({
+        id,
+        name:
+          (units.find((u) => u.id === s.card.id)?.name || s.card.id) +
+          " · " +
+          id,
+      }))
+    : field === "support_ce"
+      ? a.choices?.equips || []
+      : units.filter((u) => u.np);
+  function select(id) {
+    if (slot) {
+      const rear = { ...a.rules.rear };
+      if (id) rear[slot] = id;
+      else delete rear[slot];
+      a.patchRules({ rear });
+    } else a.patchRules({ [field]: id });
+    a.root();
+  }
+  return (
+    <>
+      <input
+        className="search"
+        type="search"
+        enterKeyHint="search"
+        placeholder="搜尋名稱或編號"
+        value={filter}
+        onChange={(e) => search(e.target.value)}
+      />
+      <button className="serverRow" onClick={() => select(null)}>
+        解除指定
+      </button>
+      {rows
+        .filter((x) =>
+          (x.name + " " + x.id).toLowerCase().includes(filter.toLowerCase()),
+        )
+        .map((x) => (
+          <button key={x.id} className="serverRow" onClick={() => select(x.id)}>
+            {x.name}
+          </button>
+        ))}
+    </>
+  );
+}
+export function QuestDetail() {
+  const a = usePhone(),
+    p = a.phaseData;
+  if (!p) return <button onClick={() => a.go("picker")}>更換關卡</button>;
+  return (
+    <section className="panel">
+      <div className="line">
+        <h3>{p.quest.name}</h3>
+        {a.dual && <button onClick={() => a.go("picker")}>更換關卡</button>}
+      </div>
+      {p.stages.map((w) => (
+        <p className="wave" key={w.wave}>
+          <b>W{w.wave}</b>
+          {w.enemies
+            .map(
+              (e) =>
+                (classes[e.svt?.className] || e.svt?.className) +
+                " " +
+                e.hp.toLocaleString(),
+            )
+            .join(" / ") || "該服未提供敵方資料"}
+        </p>
+      ))}
+    </section>
+  );
+}
+
 export function Picker() {
   const a = usePhone(),
     [list, load] = useState(null),
@@ -377,6 +466,10 @@ export function Picker() {
       <input
         className="search"
         type="search"
+        enterKeyHint="search"
+        onFocus={() => {
+          if (a.dual && !a.route) a.go("picker");
+        }}
         placeholder="搜尋關卡名稱、ID 或 90++"
         value={q}
         onChange={(e) => {

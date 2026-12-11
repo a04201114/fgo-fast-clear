@@ -10,18 +10,69 @@ import {
 } from "./ui.jsx";
 import {
   classes,
+  byteLimit,
   coreNumbers,
   inspectBox,
   presets,
   regions,
   unsure,
 } from "./box-data.js";
-import { call, pasteBytes, pickBytes, prepare, tap } from "./platform.js";
+import { fallbacks, importState, importErrors } from "./layout.js";
+import {
+  android,
+  saveBox,
+  call,
+  pasteBytes,
+  pickBytes,
+  prepare,
+  tap,
+} from "./platform.js";
 
 const how = "設置 → 資料 → 用戶資料 → 用戶資料(本地) →「另存新檔」";
-export function BoxHome() {
+export function BoxHome({ summaryOnly = false }) {
   const a = usePhone(),
     p = a.player;
+  const summary = a.summary;
+  if (summaryOnly)
+    return (
+      <>
+        <div className="pageTitle">
+          <h2>{p ? "Box 摘要" : "選擇本機資料"}</h2>
+        </div>
+        {p ? (
+          <section className="panel">
+            <h3>
+              {a.region} · {Object.keys(p.servants).length} 位從者
+            </h3>
+            <p>
+              禮裝 {Object.keys(p.equips).length} · 素材{" "}
+              {Object.keys(p.items).length}
+            </p>
+            {summary && (
+              <p className="success">
+                新增 {summary.added}、變更 {summary.changed}、移除{" "}
+                {summary.removed} 位從者
+              </p>
+            )}
+          </section>
+        ) : (
+          <>
+            <p>{how}</p>
+            <button
+              className="primary"
+              onClick={() => a.go("chaldea", { autoPick: true })}
+            >
+              選擇 Chaldea 備份
+            </button>
+          </>
+        )}
+        <p>
+          可從電腦版匯出去識別 Box
+          JSON，轉移到手機後選取檔案。請勿分享原始登入資料。
+        </p>
+        <SyncCard />
+      </>
+    );
   return (
     <>
       <div className="pageTitle">
@@ -39,6 +90,7 @@ export function BoxHome() {
             <span className="chip">
               {
                 {
+                  Portable: "去識別 Box",
                   Manual: "手動快選",
                   Toplogin: "toplogin",
                   ChaldeaV4: "Chaldea v4",
@@ -62,6 +114,37 @@ export function BoxHome() {
             <p className="assumed">假設練度 · {unsure(p)} 位從者</p>
           )}
         </section>
+      )}
+      {summary && (
+        <p role="status" data-step="S5" className="success">
+          {summary.previous === summary.revision
+            ? "資料相同，已保留原版本"
+            : "已完成匯入"}{" "}
+          · 新增 {summary.added}、變更 {summary.changed}、移除 {summary.removed}
+        </p>
+      )}
+      <p className="caption">
+        僅接受自行提供的本機 JSON（上限 128 MiB）。不擷取流量，不上傳 Box。5
+        分鐘後自動停止。
+      </p>
+      <Choice
+        icon="⇄"
+        title="匯入去識別 Box"
+        detail="電腦版匯出的 Box JSON v1"
+        onClick={() => a.go("portable")}
+      />
+      {!android && p && (
+        <button
+          onClick={async () => {
+            try {
+              if (await saveBox(a.region)) a.toast("已匯出去識別 Box JSON");
+            } catch {
+              a.toast("匯出失敗，請重新選擇儲存位置");
+            }
+          }}
+        >
+          匯出去識別 Box JSON
+        </button>
       )}
       <Choice
         featured
@@ -98,9 +181,8 @@ export function BoxHome() {
       >
         如何取得資料
       </button>
-      <SyncCard />
-      <p className="caption">Box 資料只在本機解析。</p>
-      {p && (
+      {!a.dual && <SyncCard />}
+      {p && !a.route && (
         <Footer>
           <button className="primary" onClick={() => a.tab("quest")}>
             前往選關 →
@@ -111,55 +193,147 @@ export function BoxHome() {
   );
 }
 
-let nextDraft = 0;
-export function ImportPage({ source }) {
+const discard = (id) =>
+  id ? call("discard_box", { id }).catch(() => {}) : Promise.resolve();
+export function ImportPage({ source, recovery, autoPick }) {
   const a = usePhone(),
-    ch = source === "chaldea";
-  const raw = useRef(null),
-    alive = useRef(true),
-    activeId = useRef(0),
-    generation = useRef(0);
-  const [meta, setMeta] = useState(null),
-    [idx, index] = useState(0),
-    [preview, setPreview] = useState(null),
-    [busy, working] = useState(""),
+    ch = source === "chaldea",
+    paste = source === "toplogin";
+  const session = useRef(null),
+    heading = useRef(null);
+  const [meta, setMeta] = useState(recovery?.meta),
+    [idx, index] = useState(recovery?.meta?.index || 0),
+    [preview, setPreview] = useState(recovery?.preview),
+    [busy, work] = useState(""),
     [error, fail] = useState("");
   const dest =
-    preview?.region || (ch ? meta?.accounts?.[idx]?.region : meta?.region) || a.region;
-  function clear() {
-    generation.current++;
-    raw.current?.fill(0);
-    raw.current = null;
-    if (activeId.current)
-      void call("discard_box", { id: activeId.current }).catch(() => {});
-    activeId.current = 0;
+    preview?.region ||
+    (ch ? meta?.accounts?.[idx]?.region : meta?.region) ||
+    a.region;
+  const state = importState({ busy, error, meta, preview });
+  function dispose() {
+    const current = session.current;
+    session.current = null;
+
+    if (!current) return Promise.resolve();
+    current.controller.abort();
+    clearTimeout(current.timer);
+    clearTimeout(current.poll);
+    return discard(current.id);
+  }
+  function clear(reason = "") {
+    const done = dispose();
     setMeta(null);
     setPreview(null);
-    fail("");
+    fail(reason);
+    work("");
+    return done;
+  }
+  function create(ttl = 300000, id = null) {
+    const s = { id, controller: new AbortController() };
+    session.current = s;
+    s.timer = setTimeout(() => {
+      if (session.current === s) clear("E4");
+    }, ttl);
+    return s;
+  }
+  const pick = () => obtain("file");
+  async function obtain(kind, text) {
+    if (busy) return;
+    const done = clear();
+    const s = create();
+    work("read");
+    let bytes;
+    try {
+      await done;
+      if (s !== session.current) return;
+      s.id = await call("begin_box", { format: source });
+      if (s !== session.current) {
+        await discard(s.id);
+        return;
+      }
+      let m;
+      if (kind === "file" && android) {
+        m = await call("pick_document", { id: s.id });
+      } else {
+        bytes =
+          kind === "file"
+            ? await pickBytes(
+                ch || !paste ? ["json"] : ["json", "txt"],
+                s.controller.signal,
+              )
+            : kind === "clipboard"
+              ? await pasteBytes()
+              : new TextEncoder().encode(text);
+        if (bytes && s === session.current) {
+          try {
+            m = { ...inspectBox(bytes, source), size: bytes.length };
+            await prepare(bytes, a.region, source, null, s.id, true);
+          } catch {
+            if (s === session.current) await clear("E5");
+            return;
+          }
+        }
+      }
+      if (s !== session.current) return;
+      if (!m) {
+        await clear();
+        return;
+      }
+
+      setMeta(m);
+      index(m.index || 0);
+      work("");
+    } catch (e) {
+      if (session.current === s) await clear(String(e) === "E5" ? "E5" : "E3");
+    } finally {
+      bytes?.fill(0);
+    }
   }
   useEffect(() => {
-    alive.current = true;
+    if (autoPick) pick();
+    if (recovery) {
+      const s = create(recovery.remaining, recovery.id);
+      if (!recovery.preview && !recovery.meta) {
+        if (!recovery.parsing && !recovery.reading) clear("E3");
+        else {
+          work(recovery.reading ? "read" : "verify");
+          async function reconnect() {
+            const status = await call("box_status").catch(() => null);
+            if (session.current !== s) return;
+            if (status?.id !== s.id) clear("E5");
+            else if (status.meta) {
+              setMeta(status.meta);
+              index(status.meta.index || 0);
+              work("");
+            } else if (status.preview) {
+              setPreview(status.preview);
+              work("");
+            } else s.poll = setTimeout(reconnect, 300);
+          }
+          reconnect();
+        }
+      }
+    }
     return () => {
-      alive.current = false;
-      generation.current++;
-      raw.current?.fill(0);
-      raw.current = null;
-      if (activeId.current)
-        void call("discard_box", { id: activeId.current }).catch(() => {});
+      void dispose();
     };
   }, []);
   useEffect(() => {
+    if (error) heading.current?.focus();
+  }, [error]);
+  useEffect(() => {
     a.guard.current = () => {
-      if (!raw.current && !preview && !busy) return false;
+      if (!session.current) return false;
+      if (busy === "commit") return true;
       a.sheet(
-        "取消匯入？",
+        "停止匯入？",
         <>
-          <p>這次的內容會從記憶體清除。</p>
+          <p>本次未儲存的資料將清除。</p>
           <button
             className="primary"
-            onClick={() => {
-              a.closeSheet();
-              clear();
+            onClick={async () => {
+              await clear();
               a.root();
             }}
           >
@@ -173,133 +347,163 @@ export function ImportPage({ source }) {
     return () => {
       a.guard.current = null;
     };
-  }, [preview, busy, a]);
-  function accept(bytes) {
-    if (!bytes) return;
-    try {
-      const m = inspectBox(bytes, source);
-      raw.current = bytes;
-      setMeta({ ...m, size: bytes.length });
-      index(m.index || 0);
-    } catch (e) {
-      bytes.fill(0);
-      fail(e.message);
-    }
-  }
-  async function obtain(fn) {
-    clear();
-    const version = generation.current;
-    working("讀取中…");
-    try {
-      const bytes = await fn();
-      if (alive.current && version === generation.current) accept(bytes);
-      else bytes?.fill(0);
-    } catch {
-      if (alive.current) fail("無法讀取內容。請重新選檔或貼上。");
-    } finally {
-      if (alive.current) working("");
-    }
-  }
+  }, [a, busy]);
   async function verify() {
-    const bytes = raw.current;
-    if (!bytes || busy) return;
-    const id = ++nextDraft,
-      version = generation.current;
-    activeId.current = id;
-    working("確認圖鑑…");
-    fail("");
+    const s = session.current;
+    if (!s || busy || !meta) return;
+    work("verify");
     try {
       await a.ensureCatalog(dest);
-      if (!alive.current || version !== generation.current) return;
-      working("解析養成與庫存…");
-      const draft = await prepare(bytes, dest, source, ch ? idx : null, id);
-      if (!alive.current || version !== generation.current) {
-        await call("discard_box", { id });
-        return;
-      }
+      if (session.current !== s) return;
+      const draft = await prepare(null, dest, source, ch ? idx : null, s.id);
+      if (session.current !== s) return;
+
+      setMeta(null);
       setPreview(draft);
-      setMeta((m) => ({ ...m, preview: undefined }));
+      work("");
     } catch {
-      if (alive.current)
-        fail("無法完成驗證。請檢查網路、服別與養成欄位，再重新取得資料。");
-    } finally {
-      bytes.fill(0);
-      raw.current = null;
-      if (alive.current) working("");
+      if (session.current === s) clear("E5");
     }
   }
   async function commit() {
-    if (!preview || busy) return;
-    working("寫入 Box…");
+    const s = session.current;
+    if (!s || !preview || busy || s.committing) return;
+    s.committing = true;
+    work("commit");
     try {
-      const revision = await call("commit_box", { id: preview.id });
-      activeId.current = 0;
-      a.committed(preview.region, preview, revision);
+      const revision = await call("commit_box", { id: s.id });
+      if (session.current === s) {
+        dispose();
+        a.committed(preview.region, preview, revision);
+      }
     } catch {
-      fail("Box 已變更或寫入失敗，請重新匯入。");
-    } finally {
-      if (alive.current) working("");
+      if (session.current === s) clear("E5");
     }
   }
-  const pick = () => obtain(() => pickBytes(ch ? ["json"] : ["json", "txt"]));
+  const labels = {
+    read: "讀取中…",
+    verify: "驗證圖鑑與養成…",
+    commit: "寫入 Box…",
+  };
   return (
     <div
+      className={paste && a.screen.dual ? "pasteGrid" : "importFlow"}
+      data-step={state}
       onPaste={(e) => {
-        if (ch || busy) return;
         e.preventDefault();
+        if (!paste || busy) return;
         const text = e.clipboardData.getData("text");
-        clear();
-        accept(new TextEncoder().encode(text));
+        if (text.length > byteLimit) {
+          clear("E5");
+          return;
+        }
+        if (text.length > 1024) e.target.blur();
+        obtain("manual", text);
       }}
     >
-      <div className="pageTitle">
-        <h2>{ch ? "Chaldea 備份" : "貼上登入回應"}</h2>
-        <p>{ch ? how : "請貼上完整的 toplogin Response。預覽已遮蔽欄位值。"}</p>
-      </div>
-      {!ch && (
+      <div className="importInfo">
         <div className="line">
-          <h3>唯讀預覽</h3>
-          <button className="textButton" disabled={!!busy} onClick={clear}>
-            清除
-          </button>
+          <h3>
+            {recovery?.format === "manual"
+              ? "手動快選"
+              : ch
+                ? "Chaldea 備份"
+                : paste
+                  ? "貼上 toplogin"
+                  : "去識別 Box v1"}
+          </h3>
+          {(busy || meta || preview) && (
+            <button disabled={busy === "commit"} onClick={() => clear()}>
+              {busy ? "停止" : "清除"}
+            </button>
+          )}
         </div>
-      )}
-      {!ch && !preview && (
-        <pre className="preview" tabIndex={0} aria-label="已遮蔽的回應預覽">
+        <p role="status">
+          {labels[busy] ||
+            (preview
+              ? "驗證完成，請核對摘要"
+              : error
+                ? "匯入已停止"
+                : meta
+                  ? "已讀取，請確認服別"
+                  : ch
+                    ? how
+                    : paste
+                      ? "僅貼上已持有的 JSON。預覽會遮蔽欄位值。"
+                      : "選擇電腦版匯出的 Box JSON。")}
+        </p>
+        {error && (
+          <section className="error" role="alert">
+            <h3 tabIndex={-1} ref={heading}>
+              {importErrors[error]}
+            </h3>
+            {fallbacks.map((method) => (
+              <button
+                key={method}
+                className={method === "chaldea" ? "primary" : ""}
+                onClick={() => {
+                  if (source === method) {
+                    clear();
+                    if (ch) pick();
+                  } else a.go(method, { autoPick: method === "chaldea" });
+                }}
+              >
+                {method === "chaldea" ? "改用 Chaldea 匯入" : "貼上 toplogin"}
+              </button>
+            ))}
+          </section>
+        )}
+        {paste && !preview && !busy && (
+          <>
+            <button onClick={pick}>從檔案讀取</button>
+            <input
+              aria-label="手動貼上 toplogin"
+              autoComplete="off"
+              spellCheck={false}
+              enterKeyHint="done"
+              placeholder="長按 → 貼上"
+              value=""
+              onChange={() => {}}
+            />
+          </>
+        )}
+        {meta && (
+          <section className="panel">
+            <strong className="success">
+              ✓ 已讀取 {meta.size.toLocaleString()} bytes
+            </strong>
+            {ch && (
+              <label>
+                選擇帳號
+                <select
+                  value={idx}
+                  disabled={!!busy}
+                  onChange={(e) => index(+e.target.value)}
+                >
+                  {meta.accounts.map((u) => (
+                    <option key={u.index} value={u.index}>
+                      帳號 {u.index + 1} · {regions[u.region]} · {u.count}{" "}
+                      筆從者
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {dest !== a.region && (
+              <p className="warning">
+                檔案為 {dest}，目前為 {a.region}。確認後將切換服別。
+              </p>
+            )}
+            <button disabled={!!busy} onClick={pick}>
+              重新選檔
+            </button>
+          </section>
+        )}
+      </div>
+      {paste && !preview && (
+        <pre className="preview" tabIndex={0} aria-label="唯讀預覽">
           {meta?.preview || "尚未貼上回應"}
         </pre>
-      )}
-      {meta && !preview && (
-        <section className="panel">
-          <strong className="success">
-            ✓ {ch ? "Chaldea UserData v4" : "偵測到 toplogin 養成資料"}
-          </strong>
-          <p>
-            {meta.size.toLocaleString()} bytes{!ch && " · 預覽前約 2 KB"}
-          </p>
-          {ch && (
-            <label>
-              選擇帳號
-              <select
-                value={idx}
-                disabled={!!busy}
-                onChange={(e) => index(Number(e.target.value))}
-              >
-                {meta.accounts.map((u) => (
-                  <option key={u.index} value={u.index}>
-                    帳號 {u.index + 1} · {regions[u.region]} · {u.count}{" "}
-                    筆從者紀錄
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          {dest !== a.region && (
-            <p className="warning">
-              此備份是 {dest}，目前是 {a.region}。確認後將更新 {dest} Box。
-            </p>
-          )}
-        </section>
       )}
       {preview && (
         <section className="panel">
@@ -309,22 +513,16 @@ export function ImportPage({ source }) {
             {preview.items}
           </p>
           <p>
-            從者新增 {preview.added}、變更 {preview.changed}、移除{" "}
-            {preview.removed}
+            新增 {preview.added}、變更 {preview.changed}、移除 {preview.removed}{" "}
+            位從者
           </p>
           {preview.previous && (
-            <p className="warning">確認後將替換目前 Box，可在 10 秒內復原。</p>
+            <p className="warning">
+              確認後將替換目前 Box，可在 10 秒內復原。相同資料不重複寫入。
+            </p>
           )}
-          {ch && (
-            <p className="assumed">Chaldea 未提供的等級會在試算中標示假設。</p>
-          )}
+          {ch && <p className="assumed">未提供的等級會標示假設。</p>}
         </section>
-      )}
-      <ErrorCard>{error}</ErrorCard>
-      {!preview && (
-        <button disabled={!!busy} onClick={pick}>
-          {ch ? "選擇其他備份檔" : "從 .json 或 .txt 讀取"}
-        </button>
       )}
       <Footer>
         <button
@@ -333,29 +531,41 @@ export function ImportPage({ source }) {
           onClick={
             preview
               ? commit
-              : raw.current
+              : meta
                 ? verify
-                : ch
-                  ? pick
-                  : () => obtain(pasteBytes)
+                : paste
+                  ? () => obtain("clipboard")
+                  : pick
           }
         >
-          {busy ||
+          {labels[busy] ||
             (preview
               ? preview.previous
                 ? "確認覆蓋 Box"
                 : "確認匯入 Box"
-              : raw.current
+              : meta
                 ? dest === a.region
                   ? "解析並匯入"
                   : "切到 " + dest + " 並匯入"
-                : ch
-                  ? "選擇 Chaldea JSON"
-                  : "從剪貼簿貼上")}
+                : paste
+                  ? "從剪貼簿貼上"
+                  : ch
+                    ? "選擇 Chaldea JSON"
+                    : "選擇 Box JSON")}
         </button>
       </Footer>
     </div>
   );
+}
+
+function ManualConfirm({ id, children }) {
+  useEffect(
+    () => () => {
+      void discard(id);
+    },
+    [id],
+  );
+  return children;
 }
 
 export function Manual() {
@@ -371,6 +581,14 @@ export function Manual() {
     [ces, setCes] = useState({}),
     [err, fail] = useState(""),
     [busy, working] = useState(false);
+  const manual = useRef({ alive: true, id: null });
+  useEffect(
+    () => () => {
+      manual.current.alive = false;
+      void discard(manual.current.id);
+    },
+    [],
+  );
   const preset = useRef(1),
     np = useRef(1),
     timer = useRef(null),
@@ -462,15 +680,24 @@ export function Manual() {
     );
     working(true);
     fail("");
-    const id = ++nextDraft,
-      bytes = new TextEncoder().encode(
-        JSON.stringify({ servants, equips: items }),
-      );
+    const bytes = new TextEncoder().encode(
+      JSON.stringify({ servants, equips: items }),
+    );
     try {
+      const id = await call("begin_box", { format: "manual" });
+      manual.current.id = id;
+      if (!manual.current.alive) {
+        await discard(id);
+        return;
+      }
       const draft = await prepare(bytes, a.region, "manual", null, id);
+      if (!manual.current.alive) {
+        await discard(id);
+        return;
+      }
       a.sheet(
         "確認手動 Box",
-        <>
+        <ManualConfirm id={id}>
           <p>
             從者 {draft.servants} 位、禮裝 {draft.equips} 張。新增 {draft.added}
             、變更 {draft.changed}、移除 {draft.removed} 位從者。
@@ -491,9 +718,10 @@ export function Manual() {
           >
             {draft.previous ? "確認覆蓋 Box" : "儲存手動 Box"}
           </button>
-        </>,
+        </ManualConfirm>,
       );
     } catch {
+      void discard(manual.current.id);
       fail("無法驗證手動 Box，請檢查圖鑑與練度。");
     } finally {
       bytes.fill(0);
@@ -521,6 +749,11 @@ export function Manual() {
                 <button
                   className={roster[s.id] ? "selected" : ""}
                   key={s.id}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    clearTimeout(timer.current);
+                    adjust([s.id]);
+                  }}
                   onPointerDown={() => {
                     long.current = false;
                     timer.current = setTimeout(() => {

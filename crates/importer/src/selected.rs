@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Format {
+    Portable,
     Toplogin,
     Chaldea,
     Manual,
@@ -58,7 +59,7 @@ const TABLES: &[(&str, &[&str])] = &[
         ],
     ),
 ];
-pub fn selected(
+fn project(
     bytes: &[u8],
     format: Format,
     game: &GameData,
@@ -74,6 +75,10 @@ pub fn selected(
         );
     }
     let snapshot = match format {
+        Format::Portable => {
+            ensure!(user.is_none(), "unexpected account index");
+            portable::import(root, game.region, profile)
+        }
         Format::Manual => {
             ensure!(
                 user.is_none() && (root.get("servants").is_some() || root.get("equips").is_some()),
@@ -165,5 +170,35 @@ pub fn selected(
             .all(|v| v.value().is_none_or(|n| (1..=10).contains(n))),
         "invalid Mystic Code level"
     );
-    Ok(snapshot)
+    ensure!(
+        !snapshot.servants.is_empty()
+            || !snapshot.equips.is_empty()
+            || !snapshot.items.is_empty()
+            || !snapshot.mystic_codes.is_empty(),
+        "empty Box"
+    );
+    ensure!(
+        snapshot
+            .servants
+            .values()
+            .all(|s| s.fou_atk.value().is_none_or(|n| *n <= 2000)
+                && s.grails.value().is_none_or(|n| *n <= 120)),
+        "invalid training"
+    );
+    Ok(if matches!(format, Format::Portable) {
+        snapshot
+    } else {
+        portable::anonymize(snapshot)
+    })
+}
+
+pub fn selected(
+    bytes: &[u8],
+    format: Format,
+    game: &GameData,
+    profile: &str,
+    user: Option<usize>,
+) -> Result<PlayerSnapshot> {
+    project(bytes, format, game, profile, user)
+        .map_err(|_| anyhow!("invalid Box, region or catalog"))
 }

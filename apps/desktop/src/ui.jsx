@@ -39,7 +39,11 @@ export function Section({ title, children, summary, open }) {
   );
 }
 export function NumberField({ label, value, onChange, min = 0, max = 9999 }) {
-  const set = (v) => onChange(Math.max(min, Math.min(max, Number(v) || 0)));
+  const [warning, warn] = useState(false);
+  const set = (v) => {
+    warn(Number(v) > max || Number(v) < min);
+    onChange(Math.max(min, Math.min(max, Number(v) || 0)));
+  };
   return (
     <label className="number">
       <span>{label}</span>
@@ -54,6 +58,7 @@ export function NumberField({ label, value, onChange, min = 0, max = 9999 }) {
         <input
           type="number"
           inputMode="numeric"
+          enterKeyHint="done"
           min={min}
           max={max}
           value={value ?? ""}
@@ -67,6 +72,18 @@ export function NumberField({ label, value, onChange, min = 0, max = 9999 }) {
           ＋
         </button>
       </span>
+      <button
+        className="imeDone"
+        type="button"
+        onClick={() => document.activeElement.blur()}
+      >
+        完成
+      </button>
+      {warning && (
+        <small role="alert" className="warning">
+          可輸入 {min}–{max}，已調整為範圍內數值。
+        </small>
+      )}
     </label>
   );
 }
@@ -135,7 +152,10 @@ export function DialogSheet({ sheet, close }) {
     }
   }
   return (
-    <div className="shade" onClick={close}>
+    <div
+      className={"shade " + (sheet.title === "切換服別" ? "anchored" : "")}
+      onClick={close}
+    >
       <section
         role="dialog"
         aria-modal="true"

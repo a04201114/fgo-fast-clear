@@ -166,7 +166,7 @@ main {
   scrollbar-gutter: auto;
 }
 main > * + *,
-main > div:not(.pageTitle):not(.segments):not(.line):not(.rail) > * + * {
+main > div:where(:not(.pageTitle,.segments,.line,.rail,.actionbar,.pasteGrid)) > * + * {
   margin-top: 12px;
 }
 main > .pageTitle {

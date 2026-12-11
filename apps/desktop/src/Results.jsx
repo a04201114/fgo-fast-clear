@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from "react";
+import { parallelWaves } from "./layout.js";
+import React, { useEffect, useState, useRef } from "react";
 import { Avatar, Empty, ErrorCard, Footer, Section, usePhone } from "./ui.jsx";
 import { android, call, copyText, saveFga } from "./platform.js";
 import { Materials } from "./Quests.jsx";
@@ -181,7 +182,11 @@ export function Results() {
               </label>
               {plans.map((p, i) => (
                 <article
-                  className={"resultCard " + (i === 0 ? "first" : "")}
+                  className={
+                    "resultCard " +
+                    (i === 0 ? "first" : "") +
+                    (a.activePlan === p ? " selectedPlan" : "")
+                  }
                   key={i}
                 >
                   <button
@@ -384,8 +389,23 @@ export function Detail({ p, ctx }) {
     [deleted, show] = useState(true),
     [copied, setCopied] = useState(false),
     [highlight, light] = useState(null);
+  const area = useRef(null);
+  const [parallel, columns] = useState(false);
+  const pinned = a.screen.third && !a.expanded;
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) =>
+      columns(parallelWaves(entry.target.clientWidth)),
+    );
+    observer.observe(area.current);
+    return () => observer.disconnect();
+  }, []);
   const waves = [...new Set(p.script.turns.map((t) => t.wave))];
   function exportSheet(wave) {
+    if (pinned) {
+      light(wave);
+      document.querySelector(".exportColumn")?.focus();
+      return;
+    }
     a.sheet(
       "匯出 FGA",
       <ExportPanel
@@ -405,7 +425,7 @@ export function Detail({ p, ctx }) {
   return (
     <>
       <div className="pageTitle">
-        <h2>陣容詳情</h2>
+        {!(a.dual && a.route) && <h2>陣容詳情</h2>}
         <p>{rankLabel(r)}</p>
       </div>
       <section className="panel">
@@ -437,6 +457,17 @@ export function Detail({ p, ctx }) {
       </Section>
       <div className="line">
         <h3>操作時間軸</h3>
+        {!parallel && !a.expanded && (
+          <button
+            onClick={() => {
+              if (!a.route) a.go("detail", { p, ctx });
+              a.expand(true);
+              requestAnimationFrame(() => area.current?.scrollIntoView());
+            }}
+          >
+            ⤢ 展開
+          </button>
+        )}
         <label className="check">
           <input
             type="checkbox"
@@ -446,99 +477,117 @@ export function Detail({ p, ctx }) {
           顯示已裁剪 ({p.deleted.length})
         </label>
       </div>
-      <div className="segments">
-        {waves.map((w) => (
-          <button
-            key={w}
-            onClick={() =>
-              document
-                .getElementById("wave-" + w)
-                ?.scrollIntoView({ block: "start" })
-            }
-          >
-            W{w}
-          </button>
-        ))}
-      </div>
-      {waves.map((w) => {
-        const steps = r.steps.filter((s) => s.wave === w);
-        return (
-          <section
-            className={"timeline " + (highlight === w ? "highlight" : "")}
-            id={"wave-" + w}
-            key={w}
-          >
-            <h3>
-              W{w}{" "}
-              <small>
-                動作 {sec(steps.reduce((n, s) => n + s.milliseconds, 0) / 1000)}{" "}
-                秒
-              </small>
-            </h3>
-            {p.script.turns.map((t, i) => {
-              if (t.wave !== w) return null;
-              const actions = steps
-                .filter((s) => s.turn === i + 1)
-                .map((step) => ({ step }));
-              const cuts = p.deleted.filter((d) => d.turn === i + 1);
-              if (deleted)
-                for (const cut of [...cuts].reverse())
-                  actions.splice(cut.index, 0, { cut });
-              return (
-                <React.Fragment key={i}>
-                  {actions.map(({ step, cut }, j) => {
-                    const x = step?.action || cut.action;
-                    const caster =
-                      x.kind === "skill"
-                        ? r.party.find((f) => f?.original_slot === x.seat)
-                        : null;
-                    return (
-                      <button
-                        key={j}
-                        className={
-                          "action " +
-                          (cut ? "cut" : x.kind === "np" ? "np" : "")
-                        }
-                        onClick={() =>
-                          cut
-                            ? a.sheet("省鍵原因", <p>{cut.reason}</p>)
-                            : exportSheet(w)
-                        }
-                      >
-                        <span>
-                          {cut ? "✂ " : ""}
-                          {cut ? <s>{actionName(x)}</s> : actionName(x)}
-                          {caster?.skill_levels?.[x.skill - 1] === 10 && (
-                            <b className="lv">Lv.10</b>
-                          )}
-                          {step?.skipped && " · 跳過"}
-                        </span>
-                        <small>
-                          {step
-                            ? sec(step.milliseconds / 1000) + " 秒"
-                            : "已裁剪"}
-                        </small>
+      <div ref={area} className={parallel ? "waves parallel" : "waves"}>
+        {!parallel && (
+          <div className="segments">
+            {waves.map((w) => (
+              <button
+                key={w}
+                onClick={() =>
+                  document
+                    .getElementById("wave-" + w)
+                    ?.scrollIntoView({ block: "start" })
+                }
+              >
+                W{w}
+              </button>
+            ))}
+          </div>
+        )}
+        {waves.map((w) => {
+          const steps = r.steps.filter((s) => s.wave === w);
+          return (
+            <section
+              className={"timeline " + (highlight === w ? "highlight" : "")}
+              id={"wave-" + w}
+              key={w}
+            >
+              <h3>
+                W{w}{" "}
+                <small>
+                  動作{" "}
+                  {sec(steps.reduce((n, s) => n + s.milliseconds, 0) / 1000)} 秒
+                </small>
+              </h3>
+              {p.script.turns.map((t, i) => {
+                if (t.wave !== w) return null;
+                const actions = steps
+                  .filter((s) => s.turn === i + 1)
+                  .map((step) => ({ step }));
+                const cuts = p.deleted.filter((d) => d.turn === i + 1);
+                if (deleted)
+                  for (const cut of [...cuts].reverse())
+                    actions.splice(cut.index, 0, { cut });
+                return (
+                  <React.Fragment key={i}>
+                    {actions.map(({ step, cut }, j) => {
+                      const x = step?.action || cut.action;
+                      const caster =
+                        x.kind === "skill"
+                          ? r.party.find((f) => f?.original_slot === x.seat)
+                          : null;
+                      return (
+                        <button
+                          key={j}
+                          className={
+                            "action " +
+                            (cut ? "cut" : x.kind === "np" ? "np" : "")
+                          }
+                          onClick={() =>
+                            cut
+                              ? a.sheet("省鍵原因", <p>{cut.reason}</p>)
+                              : exportSheet(w)
+                          }
+                        >
+                          <span>
+                            {cut ? "✂ " : ""}
+                            {cut ? <s>{actionName(x)}</s> : actionName(x)}
+                            {caster?.skill_levels?.[x.skill - 1] === 10 && (
+                              <b className="lv">Lv.10</b>
+                            )}
+                            {step?.skipped && " · 跳過"}
+                          </span>
+                          <small>
+                            {step
+                              ? sec(step.milliseconds / 1000) + " 秒"
+                              : "已裁剪"}
+                          </small>
+                        </button>
+                      );
+                    })}
+                    {!deleted && cuts.length > 0 && (
+                      <button onClick={() => show(true)}>
+                        ✂ 已裁剪 {cuts.length} 個動作
                       </button>
-                    );
-                  })}
-                  {!deleted && cuts.length > 0 && (
-                    <button onClick={() => show(true)}>
-                      ✂ 已裁剪 {cuts.length} 個動作
-                    </button>
-                  )}
-                </React.Fragment>
-              );
-            })}
-            <p className={r.zero_random ? "success" : "caption"}>
-              {r.zero_random
-                ? "✓ 最低 0.9 倍仍擊殺"
-                : r.evidence.face_cards
-                  ? "△ 補刀結果依假設而定"
-                  : "◇ 依列出的練度與條件通關"}
-            </p>
-          </section>
-        );
-      })}
+                    )}
+                  </React.Fragment>
+                );
+              })}
+              <p className={r.zero_random ? "success" : "caption"}>
+                {r.zero_random
+                  ? "✓ 最低 0.9 倍仍擊殺"
+                  : r.evidence.face_cards
+                    ? "△ 補刀結果依假設而定"
+                    : "◇ 依列出的練度與條件通關"}
+              </p>
+            </section>
+          );
+        })}
+      </div>
+      {pinned && (
+        <aside className="exportColumn" tabIndex={-1}>
+          <h3>匯出 FGA</h3>
+          <ExportPanel
+            p={p}
+            ctx={ctx}
+            wave={highlight}
+            jump={(w) => {
+              light(w);
+              document.getElementById("wave-" + w)?.scrollIntoView();
+            }}
+          />
+        </aside>
+      )}
       <Footer>
         <button
           onClick={async () => {
@@ -554,7 +603,7 @@ export function Detail({ p, ctx }) {
           {copied ? "已複製 ✓" : "複製指令"}
         </button>
         <button className="primary" onClick={() => exportSheet(null)}>
-          匯出 FGA ›
+          {pinned ? "前往匯出欄" : "匯出 FGA ›"}
         </button>
       </Footer>
     </>
@@ -586,7 +635,7 @@ function ExportPanel({ p, ctx, wave, jump }) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [p, ctx]);
   async function perform(action) {
     if (busy || !data) return;
     working(action);
@@ -660,8 +709,8 @@ function ExportPanel({ p, ctx, wave, jump }) {
           </button>
           {saved && <p className="success">✓ .fga 已寫入所選位置</p>}
           <p>
-            開啟 FGA → Battle Configs / Library → Import → 選擇剛儲存的 .fga 檔。
-            Preview 請選 Import (Legacy JSON)。
+            開啟 FGA → Battle Configs / Library → Import → 選擇剛儲存的 .fga
+            檔。 Preview 請選 Import (Legacy JSON)。
           </p>
           {android && (
             <button disabled={!!busy} onClick={() => perform("share")}>

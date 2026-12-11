@@ -4,6 +4,7 @@ import hashlib
 import os
 from pathlib import Path
 import re
+import struct
 import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
@@ -56,13 +57,22 @@ print("\n".join(line for line in sig.splitlines() if "Verified using v2" in line
 print("Manifest:", manifest.get("package"), "minSdk=28", "targetSdk=" + manifest.find("uses-sdk").get(android+"targetSdkVersion"), ", ".join(sorted(perms)))
 print("zipalign -c -P 16 -v 4: passed")
 with zipfile.ZipFile(apk) as archive, tempfile.TemporaryDirectory() as temporary:
-    libs = [p for p in archive.infolist() if p.filename.startswith("lib/") and p.filename.endswith(".so")]
+    libs = [p for p in archive.infolist() if p.filename.endswith(".so")]
     require(libs and any(p.filename.endswith("/libfgo_fast_clear_lib.so") for p in libs), "Native application library missing")
     for entry in archive.namelist():
         require(not re.search(r"(?i)(?:^|/)(?:local\.properties|\.env|toplogin[^/]*|UserData[^/]*\.json)$|\.(?:keystore|jks|db|sqlite\w*|pem|key)$", entry), "Unexpected private-data file in package")
+    segments = 0
     for lib in libs:
         require(lib.filename.startswith("lib/arm64-v8a/"), "Found another ABI")
         require(lib.compress_type == zipfile.ZIP_STORED, "Native library must be uncompressed")
+        # Local header lengths include zipalign's extra padding, unlike the central directory.
+        with apk.open("rb") as source:
+            source.seek(lib.header_offset)
+            header = source.read(30)
+        require(header[:4] == b"PK\x03\x04", "Invalid ZIP local header")
+        name_size, extra_size = struct.unpack_from("<HH", header, 26)
+        data_offset = lib.header_offset + 30 + name_size + extra_size
+        require(data_offset % 16384 == 0, f"{lib.filename} not ZIP-aligned at {data_offset}")
         path = Path(temporary) / Path(lib.filename).name
         path.write_bytes(archive.read(lib))
         headers = run(readelf, "-lW", path)
@@ -71,4 +81,6 @@ with zipfile.ZipFile(apk) as archive, tempfile.TemporaryDirectory() as temporary
         for fields in loads:
             offset, vaddr, alignment = (int(fields[i], 16) for i in (1, 2, -1))
             require(alignment >= 16384 and (offset - vaddr) % 16384 == 0, "ELF LOAD 16 KB alignment failed")
-        print(lib.filename, "ELF LOAD alignments:", ", ".join(row[-1] for row in loads))
+        segments += len(loads)
+        print(lib.filename, "stored ZIP offset", data_offset, "ELF LOAD alignments:", ", ".join(row[-1] for row in loads))
+    print(f"16 KiB aligned: {len(libs)} uncompressed libraries, {segments} ELF LOAD segments")
