@@ -58,6 +58,25 @@ test("v4 account selection only returns index, region and counts", () => {
       { index: 1, region: "TW", count: 1 },
     ],
   });
+  const bomInput = encode(
+    "\uFEFF" +
+      JSON.stringify({
+        version: 4,
+        appVer: "2.6.2",
+        curUserKey: 0,
+        users: [
+          { region: "tw", servants: { 0: {}, 1: {} } },
+          { region: null, servants: {} },
+        ],
+      }),
+  );
+  assert.deepEqual(inspectBox(bomInput, "chaldea"), {
+    index: 0,
+    accounts: [
+      { index: 0, region: "TW", count: 2 },
+      { index: 1, region: "JP", count: 0 },
+    ],
+  });
 });
 test("region hints match the importer and malformed metadata cannot enter the UI", () => {
   const cache = { updated: { userSvt: [], globalUser: [] } };

@@ -474,3 +474,35 @@ main .waves.parallel > .timeline {
 .adaptive .panes main[data-view="quest"] .stepper input {
   padding-inline: 3px;
 }
+.adaptive .regionGateFooter {
+  padding-bottom: 12px;
+}
+.adaptive:not([data-mode="P"]):not([data-mode="PS"]) .regionGrid {
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+}
+.adaptive[data-mode="T"] .regionGateBody,
+.adaptive[data-mode="M"] .regionGateBody {
+  max-width: 720px;
+  width: 100%;
+  margin-inline: auto;
+}
+.compactWindow .regionGateBody {
+  padding: 10px 12px 8px;
+  gap: 8px;
+}
+.compactWindow .regionGateHeader h1 {
+  font-size: 1.125rem;
+}
+.compactWindow .regionGateHeader p {
+  font-size: 0.8125rem;
+}
+.compactWindow .regionGrid {
+  gap: 6px;
+}
+.compactWindow .regionOption {
+  min-height: 48px;
+  padding: 6px 10px;
+}
+.compactWindow .regionGateFooter {
+  padding: 6px 12px;
+}

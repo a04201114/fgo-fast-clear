@@ -116,3 +116,19 @@ it.each(["E3", "E5"])(
     expect(app.go).toHaveBeenCalledWith("toplogin", { autoPick: false });
   },
 );
+it("reports actionable catalog sync and validation reasons without leaking raw text", async () => {
+  await render();
+  app.ensureCatalog.mockRejectedValueOnce(new Error("raw-network-secret"));
+  await click("選擇 Box");
+  await click("解析並匯入");
+  expect(step()).toBe("E5");
+  expect(host.textContent).toContain("無法同步 JP（日服）的 Atlas 圖鑑");
+  expect(host.textContent).not.toContain("raw-network-secret");
+
+  await render();
+  prepare.mockRejectedValueOnce("E_REGION_MISMATCH");
+  await click("選擇 Box");
+  await click("解析並匯入");
+  expect(step()).toBe("E5");
+  expect(host.textContent).toContain("檔案所屬伺服器與目標服別");
+});

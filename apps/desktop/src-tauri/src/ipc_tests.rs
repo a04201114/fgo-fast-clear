@@ -179,7 +179,20 @@ fn actual_registered_json_commands_open_same_database_and_replay() {
         .unwrap();
     let call = |n: &str, v| invoke(&w, n, v).unwrap_or_else(|e| panic!("{n}: {e}"));
     assert!(call("catalog_data", json!({"region":"NA"}))["servants"]["101"].is_object());
-    assert!(call("list_quests", json!({"region":"NA","now":500}))["event"].is_array());
+    let listed = call("list_quests", json!({"region":"NA","now":500}));
+    assert_eq!(listed["region"], "NA");
+    assert_eq!(listed["reset_offset_seconds"], 0);
+    assert!(listed["event"].is_array());
+    let initial_prefs = call("get_preferences", json!({}));
+    assert!(initial_prefs["active"].is_null());
+    assert_eq!(initial_prefs["region_confirmed"], false);
+    call(
+        "set_preferences",
+        json!({"settings":{"active":"TW","region_confirmed":true,"regions":{}}}),
+    );
+    let saved_prefs = call("get_preferences", json!({}));
+    assert_eq!(saved_prefs["active"], "TW");
+    assert_eq!(saved_prefs["region_confirmed"], true);
     assert!(call(
         "material_lookup",
         json!({"region":"NA","item":6001,"candidates":[[9001,1]]})

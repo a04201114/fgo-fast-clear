@@ -21,7 +21,13 @@ import { Phone, DialogSheet, ErrorCard } from "./ui.jsx";
 import { BoxHome, ImportPage, Manual } from "./Box.jsx";
 import { QuestPage, QuestDetail, RulePicker, Picker } from "./Quests.jsx";
 import { Results, Detail, NearDetail } from "./Results.jsx";
-import { coreNumbers, regions, supportFor, unsure } from "./box-data.js";
+import {
+  coreNumbers,
+  regionOptions,
+  regions,
+  supportFor,
+  unsure,
+} from "./box-data.js";
 import { backListener, call, tap } from "./platform.js";
 import "./style.css";
 import "./landscape.css";
@@ -33,7 +39,89 @@ const defaults = {
   rear: {},
   command_spells: 0,
 };
-const blankPrefs = { active: "JP", regions: {} };
+const blankPrefs = { active: null, region_confirmed: false, regions: {} };
+const REGION_STORAGE_KEY = "fgo-region-pref-v1";
+function readLocalRegion() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(REGION_STORAGE_KEY) || "null");
+    if (raw?.region_confirmed && Object.hasOwn(regions, raw.active)) {
+      return raw.active;
+    }
+  } catch {}
+  return null;
+}
+function saveLocalRegion(active) {
+  try {
+    localStorage.setItem(
+      REGION_STORAGE_KEY,
+      JSON.stringify({ active, region_confirmed: true }),
+    );
+  } catch {}
+}
+export function RegionGate({ initial = null, onConfirm }) {
+  const [picked, setPicked] = useState(
+    initial && Object.hasOwn(regions, initial) ? initial : null,
+  );
+  const [saving, setSaving] = useState(false);
+  async function confirm() {
+    if (!picked || saving) return;
+    setSaving(true);
+    try {
+      await onConfirm(picked);
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <section
+      className="regionGate"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="regionGateTitle"
+    >
+      <div className="regionGateBody">
+        <header className="regionGateHeader">
+          <h1 id="regionGateTitle">選擇遊玩的伺服器</h1>
+          <p>
+            請先選擇主要遊玩的 FGO
+            伺服器。進入後只會顯示該服的活動與今日日常關卡，之後仍可隨時於左上角切換。
+          </p>
+        </header>
+        <div className="regionGrid" role="group" aria-label="FGO 伺服器清單">
+          {regionOptions.map(({ code, name, reset }) => (
+            <button
+              key={code}
+              type="button"
+              className="regionOption"
+              data-region={code}
+              aria-pressed={picked === code}
+              onClick={() => setPicked(code)}
+            >
+              <strong>
+                {code} · {name}
+              </strong>
+              <small>{reset}</small>
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="regionGateFooter">
+        <button
+          type="button"
+          className="primary"
+          disabled={!picked || saving}
+          onClick={confirm}
+        >
+          {saving
+            ? "儲存中…"
+            : picked
+              ? `確認進入（${picked} · ${regions[picked]}）`
+              : "請先選擇伺服器"}
+        </button>
+      </div>
+    </section>
+  );
+}
 const baseTabs = [
   ["box", "▦", "Box"],
   ["quest", "⚑", "關卡"],
@@ -59,12 +147,14 @@ function searchMessage(e) {
   if (t.includes("already running")) return "上一個試算仍在結束中。";
   return "試算無法完成。" + t;
 }
-function App() {
+export function App() {
   const [prefs, settings] = useState(blankPrefs),
     prefsRef = useRef(blankPrefs),
     saveQueue = useRef(Promise.resolve());
   const [region, setRegion] = useState("JP"),
     regionRef = useRef("JP"),
+    [regionConfirmed, setRegionConfirmed] = useState(false),
+    regionConfirmedRef = useRef(false),
     [ready, init] = useState(false);
   const [initial] = useState(readView);
   const restored = checkpoint(initial || {});
@@ -123,11 +213,11 @@ function App() {
         : "summary");
   const planIndex = result?.data.plans.indexOf(activePlan);
   useEffect(() => {
-    if (ready)
+    if (ready && regionConfirmed)
       saveView(
         checkpoint({ page, dirty, route: route?.name, index: planIndex }),
       );
-  }, [page, route, dirty, ready, planIndex]);
+  }, [page, route, dirty, ready, regionConfirmed, planIndex]);
   useLayoutEffect(() => {
     if (expanded && screen.mode === "P") expand(false);
     for (const el of [content.current, right.current]) restoreScroll(el);
@@ -144,7 +234,7 @@ function App() {
     planIndex,
   ]);
   useEffect(() => {
-    if (!ready || !responsive || !isTauri()) return;
+    if (!ready || !regionConfirmed || !responsive || !isTauri()) return;
     let live = true,
       timer;
     async function reconnect() {
@@ -174,7 +264,7 @@ function App() {
       live = false;
       clearTimeout(timer);
     };
-  }, [ready]);
+  }, [ready, regionConfirmed]);
   const prefRegion = prefs.regions[region] || {},
     rules = { ...defaults, ...prefRegion.rules };
   const toast = useCallback((text, action = null, duration = 3200) => {
@@ -185,11 +275,15 @@ function App() {
   function persist(next) {
     prefsRef.current = next;
     settings(next);
-    if (isTauri())
-      saveQueue.current = saveQueue.current
+    if (isTauri()) {
+      const p = saveQueue.current
         .catch(() => {})
         .then(() => call("set_preferences", { settings: next }))
         .catch(() => toast("偏好設定未能寫入"));
+      saveQueue.current = p;
+      return p;
+    }
+    return Promise.resolve();
   }
   function pref(patch, r = regionRef.current) {
     const old = prefsRef.current;
@@ -201,8 +295,8 @@ function App() {
   function scrollTop() {
     hide(false);
 
-    content.current?.scrollTo({ top: 0 });
-    right.current?.scrollTo({ top: 0 });
+    content.current?.scrollTo?.({ top: 0 });
+    right.current?.scrollTo?.({ top: 0 });
   }
   function tab(v) {
     expand(false);
@@ -228,7 +322,7 @@ function App() {
     hide(false);
     sub({ name, ...data });
     open(null);
-    right.current?.scrollTo({ top: 0 });
+    right.current?.scrollTo?.({ top: 0 });
   }
   function sheet(title, body) {
     open({ title, body });
@@ -259,9 +353,23 @@ function App() {
       setMystic(null);
       regionRef.current = r;
       setRegion(r);
-      persist({ ...prefsRef.current, active: r });
+      saveLocalRegion(r);
+      persist({ ...prefsRef.current, active: r, region_confirmed: true });
     }
     root();
+  }
+  async function confirmInitialRegion(chosen) {
+    if (!Object.hasOwn(regions, chosen)) return;
+    regionRef.current = chosen;
+    setRegion(chosen);
+    saveLocalRegion(chosen);
+    await persist({
+      ...prefsRef.current,
+      active: chosen,
+      region_confirmed: true,
+    });
+    regionConfirmedRef.current = true;
+    setRegionConfirmed(true);
   }
   function patchRules(patch) {
     pref({ rules: { ...rules, ...patch } });
@@ -269,7 +377,8 @@ function App() {
   }
   async function ensureCatalog(r) {
     const c = await call("catalog_status", { region: r });
-    if (!c.version) await call("refresh_catalog", { region: r });
+    if (!c.version || !c.planning_ready)
+      await call("refresh_catalog", { region: r });
   }
   async function load(r, refresh = false, restore = false) {
     const n = ++seq.current;
@@ -377,11 +486,35 @@ function App() {
             }
           }
           if (!alive) return;
-          const r = x.active || "JP";
-          prefsRef.current = x;
-          settings(x);
+          const confirmed = Boolean(
+            (x?.region_confirmed || x?.active) &&
+              Object.hasOwn(regions, x?.active),
+          );
+          const r = confirmed ? x.active : "JP";
+          const normalized = {
+            ...blankPrefs,
+            ...(x || {}),
+            active: confirmed ? r : null,
+            region_confirmed: confirmed,
+            regions: x?.regions || {},
+          };
+          prefsRef.current = normalized;
+          settings(normalized);
           regionRef.current = r;
           setRegion(r);
+          regionConfirmedRef.current = confirmed;
+          setRegionConfirmed(confirmed);
+        } else {
+          const saved = readLocalRegion();
+          if (saved) {
+            const next = { active: saved, region_confirmed: true, regions: {} };
+            prefsRef.current = next;
+            settings(next);
+            regionRef.current = saved;
+            setRegion(saved);
+            regionConfirmedRef.current = true;
+            setRegionConfirmed(true);
+          }
         }
       } catch {
         if (alive) setMsg("無法載入偏好設定");
@@ -393,8 +526,8 @@ function App() {
     };
   }, []);
   useEffect(() => {
-    if (ready) load(region, false, true);
-  }, [ready, region]);
+    if (ready && regionConfirmed) load(region, false, true);
+  }, [ready, regionConfirmed, region]);
   async function refresh() {
     if (loading) return;
     invalidate();
@@ -587,6 +720,7 @@ function App() {
     return c;
   }
   function back() {
+    if (!regionConfirmedRef.current) return false;
     if (sheetState) {
       open(null);
       return true;
@@ -767,7 +901,13 @@ function App() {
     solve,
     runCompare,
   };
-  const nav = !full && (!route || dual) && (!hideNav || screen.mode !== "P");
+  const onboarding = ready && !regionConfirmed;
+  const nav =
+    !onboarding &&
+    ready &&
+    !full &&
+    (!route || dual) &&
+    (!hideNav || screen.mode !== "P");
 
   const more = (
     <button
@@ -810,6 +950,42 @@ function App() {
   const showRight = !!route || dual;
   const rail = nav ? screen.rail : 0;
   const triple = screen.third && !!activePlan;
+  if (!ready) {
+    return (
+      <div
+        className={[
+          "phone",
+          responsive ? "adaptive" : "",
+          screen.compact ? "compactWindow" : "",
+        ].join(" ")}
+        data-mode={screen.mode}
+        style={{ "--rail": "0px", "--first": "0px", "--third": "0px" }}
+      >
+        <div className="regionGateLoading" role="status">
+          載入中…
+        </div>
+      </div>
+    );
+  }
+  if (onboarding) {
+    return (
+      <div
+        className={[
+          "phone",
+          responsive ? "adaptive" : "",
+          screen.compact ? "compactWindow" : "",
+        ].join(" ")}
+        data-mode={screen.mode}
+        data-onboarding="true"
+        style={{ "--rail": "0px", "--first": "0px", "--third": "0px" }}
+      >
+        <RegionGate
+          initial={prefs.active}
+          onConfirm={confirmInitialRegion}
+        />
+      </div>
+    );
+  }
   return (
     <Phone.Provider value={app}>
       <div
@@ -980,4 +1156,5 @@ function App() {
     </Phone.Provider>
   );
 }
-createRoot(document.getElementById("root")).render(<App />);
+const mount = document.getElementById("root");
+if (mount) createRoot(mount).render(<App />);

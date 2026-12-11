@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 
 fn map<'a>(user: &'a Value, name: &str) -> Result<Option<&'a Object>> {
     user.get(name)
+        .filter(|v| !v.is_null())
         .map(|v| {
             v.as_object()
                 .with_context(|| format!("expected map {name}"))
@@ -15,9 +16,22 @@ fn specified(v: Option<&Value>) -> Result<Field<u32>> {
         None => Ok(Field::Missing),
     }
 }
+fn positive(v: Option<&Value>) -> Result<Field<u32>> {
+    match v.filter(|v| !v.is_null()) {
+        Some(v) => {
+            let n = small(v)?;
+            Ok(if n == 0 {
+                Field::Missing
+            } else {
+                Field::UserSpecified(n)
+            })
+        }
+        None => Ok(Field::Missing),
+    }
+}
 fn slots<const N: usize>(v: Option<&Value>) -> Result<[Field<u32>; N]> {
     let mut out = std::array::from_fn(|_| Field::Missing);
-    if let Some(v) = v {
+    if let Some(v) = v.filter(|v| !v.is_null()) {
         for (index, n) in v
             .as_array()
             .context("expected skill levels")?
@@ -36,7 +50,7 @@ fn fou(plan: &Object) -> Result<Field<u32>> {
         ("fouAtk", 1000, 20),
         ("fouAtk3", 0, 50),
     ] {
-        if let Some(v) = plan.get(key) {
+        if let Some(v) = plan.get(key).filter(|v| !v.is_null()) {
             let n = small(v)?;
             if n > 0 || key == "fouAtk3" {
                 return Ok(Field::UserSpecified(
@@ -64,6 +78,7 @@ pub(super) fn import(
         Some(i) => i,
         None => root
             .get("curUserKey")
+            .filter(|v| !v.is_null())
             .map(number)
             .transpose()?
             .unwrap_or(0)
@@ -75,6 +90,7 @@ pub(super) fn import(
     ensure!(user.is_object(), "expected a Chaldea user object");
     let region: Region = user
         .get("region")
+        .filter(|v| !v.is_null())
         .map(|v| v.as_str().context("invalid user region"))
         .transpose()?
         .unwrap_or("JP")
@@ -106,6 +122,7 @@ pub(super) fn import(
         };
         if cur
             .get("favorite")
+            .filter(|v| !v.is_null())
             .map(|v| v.as_bool().context("invalid favorite"))
             .transpose()?
             != Some(true)
@@ -116,9 +133,19 @@ pub(super) fn import(
             Some(no) => small(no)?,
             None => key.parse()?,
         };
-        let id = *servant_nos
-            .get(&collection)
-            .with_context(|| format!("unknown servant collection number {collection}"))?;
+        let Some(&id) = servant_nos.get(&collection) else {
+            // Chaldea backups can include newer/JP-only collection numbers not yet in this region's catalog.
+            player.unclassified.insert(
+                format!("svt-{key}"),
+                OwnedCard {
+                    id: collection,
+                    level: Field::Missing,
+                    limit_count: specified(cur.get("ascension"))?,
+                    location: Field::Missing,
+                },
+            );
+            continue;
+        };
         // v4 SvtPlan records ascension and grails, but does not encode a servant's current level.
         let card = OwnedCard {
             id,
@@ -130,7 +157,7 @@ pub(super) fn import(
             key.clone(),
             OwnedServant {
                 card,
-                np_level: specified(cur.get("npLv"))?,
+                np_level: positive(cur.get("npLv"))?,
                 skills: slots(cur.get("skills"))?,
                 appends: slots(cur.get("appendSkills"))?,
                 fou_atk: fou(cur)?,
@@ -139,32 +166,51 @@ pub(super) fn import(
         );
     }
     for (key, status) in map(user, "craftEssences")?.into_iter().flatten() {
-        if status.get("status").map(small).transpose()? != Some(2) {
+        if status
+            .get("status")
+            .filter(|v| !v.is_null())
+            .map(small)
+            .transpose()?
+            != Some(2)
+        {
             continue;
         }
         let no = key.parse()?;
-        let id = *ce_nos
-            .get(&no)
-            .with_context(|| format!("unknown CE collection number {no}"))?;
+        let Some(&id) = ce_nos.get(&no) else {
+            player.unclassified.insert(
+                format!("ce-{key}"),
+                OwnedCard {
+                    id: no,
+                    level: positive(status.get("lv"))?,
+                    limit_count: specified(status.get("limitCount"))?,
+                    location: Field::Missing,
+                },
+            );
+            continue;
+        };
         player.equips.insert(
             key.clone(),
             OwnedCard {
                 id,
-                level: specified(status.get("lv"))?,
+                level: positive(status.get("lv"))?,
                 limit_count: specified(status.get("limitCount"))?,
                 location: Field::Missing,
             },
         );
     }
     for (key, v) in map(user, "items")?.into_iter().flatten() {
+        if v.is_null() {
+            continue;
+        }
         player
             .items
             .insert(key.parse()?, Field::UserSpecified(number(v)?));
     }
     for (key, v) in map(user, "mysticCodes")?.into_iter().flatten() {
-        player
-            .mystic_codes
-            .insert(key.parse()?, specified(Some(v))?);
+        let level = positive(Some(v))?;
+        if level != Field::Missing {
+            player.mystic_codes.insert(key.parse()?, level);
+        }
     }
     for s in game.servants.values() {
         if let Some(n) = s.coin.as_ref().and_then(|c| player.items.get(&c.item.id)) {

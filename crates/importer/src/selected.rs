@@ -181,7 +181,7 @@ fn project(
         snapshot
             .servants
             .values()
-            .all(|s| s.fou_atk.value().is_none_or(|n| *n <= 2000)
+            .all(|s| s.fou_atk.value().is_none_or(|n| *n <= 3000)
                 && s.grails.value().is_none_or(|n| *n <= 120)),
         "invalid training"
     );
@@ -192,6 +192,38 @@ fn project(
     })
 }
 
+fn classify_error(err: &anyhow::Error) -> &'static str {
+    let text = format!("{err:#}");
+    if text.contains("disagrees") || text.contains("belongs to") {
+        "E_REGION_MISMATCH"
+    } else if text.contains("empty Box") {
+        "E_EMPTY_BOX"
+    } else if text.contains("invalid Mystic Code level") {
+        "E_MYSTIC_CODE"
+    } else if text.contains("invalid CE level") || text.contains("unknown CE") {
+        "E_CE_TRAINING"
+    } else if text.contains("invalid servant")
+        || text.contains("invalid NP or skill")
+        || text.contains("invalid training")
+        || text.contains("unknown servant")
+        || text.contains("Fou ATK overflow")
+    {
+        "E_SERVANT_TRAINING"
+    } else if text.contains("only Chaldea UserData v4")
+        || text.contains("unsupported Box file")
+        || text.contains("expected manual Box")
+        || text.contains("missing toplogin cache")
+        || text.contains("no successful toplogin")
+        || text.contains("no recognized Box tables")
+        || text.contains("expected users array")
+        || text.contains("Chaldea user index")
+    {
+        "E_FORMAT"
+    } else {
+        "E_PARSE"
+    }
+}
+
 pub fn selected(
     bytes: &[u8],
     format: Format,
@@ -199,6 +231,5 @@ pub fn selected(
     profile: &str,
     user: Option<usize>,
 ) -> Result<PlayerSnapshot> {
-    project(bytes, format, game, profile, user)
-        .map_err(|_| anyhow!("invalid Box, region or catalog"))
+    project(bytes, format, game, profile, user).map_err(|e| anyhow!("{}", classify_error(&e)))
 }

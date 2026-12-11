@@ -15,7 +15,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/005_saved_search.sql"),
     include_str!("../migrations/006_phone_preferences.sql"),
 ];
-const CATALOG_PROJECTION: u32 = 5;
+const CATALOG_PROJECTION: u32 = 6;
 
 pub struct Store {
     db: Connection,

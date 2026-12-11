@@ -353,18 +353,8 @@ async fn material_lookup(
     }).await
 }
 #[tauri::command]
-async fn list_quests(
-    db: State<'_, Database>,
-    region: Region,
-    now: i64,
-) -> Reply<serde_json::Value> {
-    using(&db,move|backend|{
-        let game=backend.data(region)?;
-        let rows=|list:Vec<quests::Listing<'_>>|list.into_iter().map(|entry|{
-            serde_json::json!({"quest":entry.quest,"availability":format!("{:?}",entry.availability)})
-        }).collect::<Vec<_>>();
-        Ok(serde_json::json!({"event":rows(quests::event_quests(&game,now)),"daily":rows(quests::daily_quests(&game,now)),"free":rows(quests::free_quests(&game,now))}))
-    }).await
+async fn list_quests(db: State<'_, Database>, region: Region, now: i64) -> Reply<RegionalQuests> {
+    using(&db, move |backend| backend.list_quests(region, now)).await
 }
 fn register<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     #[cfg(not(target_os = "android"))]

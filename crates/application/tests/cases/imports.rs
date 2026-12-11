@@ -200,6 +200,120 @@ fn manual_assumptions_explicit_zero_and_preset_round_trip() {
     assert!(app.store.preset(Region::JP, "starter").unwrap().is_none());
 }
 #[test]
+fn chaldea_2_6_2_synthetic_export_handles_new_fields_nulls_and_uncatalogued_entries() {
+    let (app, _) = ready(Region::TW);
+    let game = app.data(Region::TW).unwrap();
+    let doc = serde_json::json!({
+        "version": 4,
+        "appVer": "2.6.2",
+        "curUserKey": 0,
+        "users": [
+            {
+                "id": "synthetic-u0",
+                "name": "synthetic-name-0",
+                "isGirl": false,
+                "region": "tw",
+                "dupServantMapping": {},
+                "servants": {
+                    "0": { "cur": { "favorite": false, "ascension": 0 } },
+                    "7": {
+                        "cur": {
+                            "favorite": true,
+                            "ascension": 4,
+                            "skills": [10, 10, 10],
+                            "appendSkills": [0, 10, 0, 0, 0],
+                            "grail": 2,
+                            "fouAtk5": 5,
+                            "fouAtk": 50,
+                            "fouAtk3": 20,
+                            "npLv": 3
+                        }
+                    },
+                    "488": {
+                        "cur": {
+                            "favorite": true,
+                            "ascension": 4,
+                            "skills": [1, 1, 1],
+                            "appendSkills": [0, 0, 0, 0, 0],
+                            "grail": 0,
+                            "fouAtk5": 0,
+                            "fouAtk": 0,
+                            "fouAtk3": 0,
+                            "npLv": 0
+                        }
+                    },
+                    "9": { "cur": null }
+                },
+                "craftEssences": {
+                    "8": { "status": 2, "lv": 0, "limitCount": 4 },
+                    "2733": { "status": 2, "lv": 1, "limitCount": 0 },
+                    "9": { "status": null }
+                },
+                "items": { "6001": 12, "9999": null },
+                "mysticCodes": { "1": 10, "20": 0 }
+            },
+            {
+                "id": "synthetic-u1",
+                "name": "synthetic-name-1",
+                "region": "tw",
+                "servants": {
+                    "7": {
+                        "cur": {
+                            "favorite": true,
+                            "ascension": 4,
+                            "skills": [9, 9, 9],
+                            "appendSkills": [0, 0, 0, 0, 0],
+                            "grail": 0,
+                            "fouAtk5": null,
+                            "fouAtk": 0,
+                            "fouAtk3": 20,
+                            "npLv": 0
+                        }
+                    }
+                },
+                "craftEssences": null,
+                "items": { "6001": 1 },
+                "mysticCodes": null
+            }
+        ]
+    });
+    let mut bytes = b"\xef\xbb\xbf".to_vec();
+    bytes.extend_from_slice(&serde_json::to_vec(&doc).unwrap());
+    let p0 = fgo_importer::selected(
+        &bytes,
+        fgo_importer::Format::Chaldea,
+        &game,
+        "phone",
+        Some(0),
+    )
+    .unwrap();
+    assert_eq!(p0.region, Region::TW);
+    assert_eq!(p0.servants.len(), 1);
+    assert_eq!(p0.equips.len(), 1);
+    assert_eq!(p0.mystic_codes.len(), 1);
+    assert_eq!(p0.mystic_codes[&1], Field::UserSpecified(10));
+    let s0 = p0.servants.values().next().unwrap();
+    assert_eq!(s0.fou_atk, Field::UserSpecified(2500));
+    assert_eq!(s0.np_level, Field::UserSpecified(3));
+    let ce0 = p0.equips.values().next().unwrap();
+    assert_eq!(ce0.level, Field::Missing);
+    assert_eq!(ce0.limit_count, Field::UserSpecified(4));
+
+    let p1 = fgo_importer::selected(
+        &bytes,
+        fgo_importer::Format::Chaldea,
+        &game,
+        "phone",
+        Some(1),
+    )
+    .unwrap();
+    assert_eq!(p1.servants.len(), 1);
+    assert_eq!(
+        p1.servants.values().next().unwrap().np_level,
+        Field::Missing
+    );
+}
+#[test]
 fn conflicting_copy_master_ids_and_duplicate_manual_ids_are_errors() {
     let (app, _) = ready(Region::NA);
     let game = app.data(Region::NA).unwrap();

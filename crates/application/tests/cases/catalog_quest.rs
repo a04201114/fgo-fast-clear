@@ -37,6 +37,7 @@ fn release_overwrite_only_marks_its_active_window_conditional() {
     quest.release_overwrites.push(ReleaseOverwrite {
         started_at: Some(200),
         ended_at: Some(300),
+        ..Default::default()
     });
     assert_eq!(availability(Region::NA, &quest, 199), Availability::Open);
     assert_eq!(
@@ -214,6 +215,323 @@ fn daily_masks_use_regional_midnight_and_legacy_weekday_anchor() {
     assert_eq!(
         availability(Region::JP, &old, edge + 7 * 86400),
         Availability::Open
+    );
+}
+#[test]
+fn regional_daily_resets_and_release_overwrites_match_each_server_clock() {
+    let (app, _) = ready(Region::JP);
+    let base = app.data(Region::JP).unwrap();
+    // 2026-12-11 15:30:00 UTC:
+    // - JP / KR (UTC+9): Saturday 00:30 (day = 6, bit 128)
+    // - TW / CN (UTC+8): Friday 23:30 (day = 5, bit 64)
+    // - NA (UTC+0): Friday 15:30 (day = 5, bit 64)
+    let fri_1530 = 1_797_003_000_i64;
+    // 2026-12-11 16:30:00 UTC:
+    // - JP / KR / TW / CN: Saturday (day = 6)
+    // - NA: Friday (day = 5)
+    let fri_1630 = 1_797_006_600_i64;
+    assert_eq!(weekday(Region::JP, fri_1530), 6);
+    assert_eq!(weekday(Region::KR, fri_1530), 6);
+    assert_eq!(weekday(Region::TW, fri_1530), 5);
+    assert_eq!(weekday(Region::CN, fri_1530), 5);
+    assert_eq!(weekday(Region::NA, fri_1530), 5);
+    assert_eq!(weekday(Region::TW, fri_1630), 6);
+    assert_eq!(weekday(Region::CN, fri_1630), 6);
+    assert_eq!(weekday(Region::NA, fri_1630), 5);
+
+    let mut template = base.wars[&1002].spots[0].quests[0].clone();
+    template.opened_at = 1_700_000_000;
+    template.closed_at = 1_900_000_000;
+    template.release_overwrites.clear();
+
+    // Friday-only quest (bit 64)
+    let mut fri_q = template.clone();
+    fri_q.id = 9101;
+    fri_q.release_conditions = vec![Release {
+        kind: "weekdays".into(),
+        target_id: 1 << 6,
+        value: 0,
+    }];
+    // Saturday-only quest (bit 128)
+    let mut sat_q = template.clone();
+    sat_q.id = 9102;
+    sat_q.release_conditions = vec![Release {
+        kind: "weekdays".into(),
+        target_id: 1 << 7,
+        value: 0,
+    }];
+    // Treasure vault ("date", value=0) is open every day without being conditional
+    let mut qp_q = template.clone();
+    qp_q.id = 9103;
+    qp_q.release_conditions = vec![Release {
+        kind: "date".into(),
+        target_id: 0,
+        value: 0,
+    }];
+    // Future date-gated quest (value > now) stays closed
+    let mut future_q = template.clone();
+    future_q.id = 9104;
+    future_q.release_conditions = vec![Release {
+        kind: "date".into(),
+        target_id: 0,
+        value: fri_1630,
+    }];
+    // Thursday-only quest with an active all-days campaign overwrite (priority 30, weekdays=254)
+    let mut campaign_q = template.clone();
+    campaign_q.id = 9105;
+    campaign_q.release_conditions = vec![Release {
+        kind: "weekdays".into(),
+        target_id: 1 << 5,
+        value: 0,
+    }];
+    campaign_q.release_overwrites = vec![
+        ReleaseOverwrite {
+            priority: Some(10),
+            cond_type: Some("weekdays".into()),
+            cond_id: Some(1 << 2),
+            cond_num: Some(0),
+            started_at: Some(fri_1530 - 3600),
+            ended_at: Some(fri_1630 + 3600),
+        },
+        ReleaseOverwrite {
+            priority: Some(30),
+            cond_type: Some("weekdays".into()),
+            cond_id: Some(254),
+            cond_num: Some(0),
+            started_at: Some(fri_1530 - 3600),
+            ended_at: Some(fri_1630 + 3600),
+        },
+    ];
+
+    let mut game = base.clone();
+    game.wars.get_mut(&1002).unwrap().spots[0].quests =
+        vec![fri_q, sat_q, qp_q, future_q, campaign_q];
+
+    let ids = |r: Region, now: i64| -> Vec<(Id, Availability)> {
+        let mut g = game.clone();
+        g.region = r;
+        daily_quests(&g, now)
+            .into_iter()
+            .map(|l| (l.quest.id, l.availability))
+            .collect()
+    };
+
+    // At 15:30 UTC: JP/KR already rolled to Saturday; TW/CN/NA are still Friday
+    assert_eq!(
+        ids(Region::JP, fri_1530),
+        vec![
+            (9102, Availability::Open),
+            (9103, Availability::Open),
+            (9105, Availability::Open)
+        ]
+    );
+    assert_eq!(ids(Region::KR, fri_1530), ids(Region::JP, fri_1530));
+    assert_eq!(
+        ids(Region::TW, fri_1530),
+        vec![
+            (9101, Availability::Open),
+            (9103, Availability::Open),
+            (9105, Availability::Open)
+        ]
+    );
+    assert_eq!(ids(Region::CN, fri_1530), ids(Region::TW, fri_1530));
+    assert_eq!(ids(Region::NA, fri_1530), ids(Region::TW, fri_1530));
+
+    // At 16:30 UTC: TW/CN roll to Saturday and future_q opens; NA is still Friday
+    assert_eq!(
+        ids(Region::TW, fri_1630),
+        vec![
+            (9102, Availability::Open),
+            (9103, Availability::Open),
+            (9104, Availability::Open),
+            (9105, Availability::Open)
+        ]
+    );
+    assert_eq!(
+        ids(Region::NA, fri_1630),
+        vec![
+            (9101, Availability::Open),
+            (9103, Availability::Open),
+            (9104, Availability::Open),
+            (9105, Availability::Open)
+        ]
+    );
+}
+#[test]
+fn event_quests_exclude_permanent_story_and_shop_wars_and_isolate_regions() {
+    let (mut app, mut src) = ready(Region::JP);
+    // Sync TW with a distinct event war & ended/future events while JP has none active
+    let mut tw_events: Vec<serde_json::Value> =
+        serde_json::from_slice(&std::fs::read(fixture("atlas/shared/nice_event.json")).unwrap())
+            .unwrap();
+    tw_events[0]["id"] = serde_json::json!(80520);
+    tw_events[0]["type"] = serde_json::json!("eventQuest");
+    tw_events[0]["startedAt"] = serde_json::json!(1000);
+    tw_events[0]["endedAt"] = serde_json::json!(2000);
+    tw_events[0]["warIds"] = serde_json::json!([8393]);
+    tw_events.push(serde_json::json!({
+        "id": 80421,
+        "name": "Lostbelt No.7",
+        "type": "eventQuest",
+        "startedAt": 100,
+        "endedAt": 9999999,
+        "warIds": [311]
+    }));
+    tw_events.push(serde_json::json!({
+        "id": 80379,
+        "name": "Main Interlude",
+        "type": "eventQuest",
+        "startedAt": 100,
+        "endedAt": 9999999,
+        "warIds": [9136]
+    }));
+    tw_events.push(serde_json::json!({
+        "id": 80999,
+        "name": "Future Event",
+        "type": "eventQuest",
+        "startedAt": 3000,
+        "endedAt": 4000,
+        "warIds": [8499]
+    }));
+    src.overrides.insert(
+        "/export/TW/nice_event.json".into(),
+        serde_json::to_vec(&tw_events).unwrap(),
+    );
+    let tw_wars = serde_json::json!([
+        {
+            "id": 8393,
+            "eventId": 80520,
+            "name": "TW Ongoing Event",
+            "flags": ["isEvent"],
+            "spots": [{
+                "id": 1,
+                "quests": [
+                    {
+                        "id": 94001,
+                        "name": "TW Active Event Quest",
+                        "type": "event",
+                        "warId": 8393,
+                        "consumeType": "ap",
+                        "consume": 40,
+                        "openedAt": 1000,
+                        "closedAt": 2000,
+                        "phases": [1],
+                        "releaseConditions": [],
+                        "releaseOverwrites": []
+                    },
+                    {
+                        "id": 94002,
+                        "name": "TW Future Subquest",
+                        "type": "event",
+                        "warId": 8393,
+                        "consumeType": "ap",
+                        "consume": 40,
+                        "openedAt": 1800,
+                        "closedAt": 2000,
+                        "phases": [1],
+                        "releaseConditions": [],
+                        "releaseOverwrites": []
+                    }
+                ]
+            }]
+        },
+        {
+            "id": 311,
+            "eventId": 80421,
+            "name": "Lostbelt No.7",
+            "flags": ["mainScenario"],
+            "spots": [{
+                "id": 2,
+                "quests": [{
+                    "id": 93031,
+                    "name": "LB7 Free Quest",
+                    "type": "free",
+                    "warId": 311,
+                    "consumeType": "ap",
+                    "consume": 21,
+                    "openedAt": 100,
+                    "closedAt": 9999999,
+                    "phases": [1],
+                    "releaseConditions": [],
+                    "releaseOverwrites": []
+                }]
+            }]
+        },
+        {
+            "id": 9136,
+            "eventId": 80379,
+            "name": "Main Interlude Shop War",
+            "flags": ["isEvent", "shop"],
+            "spots": [{
+                "id": 3,
+                "quests": [{
+                    "id": 94071,
+                    "name": "Shop Interlude Quest",
+                    "type": "main",
+                    "warId": 9136,
+                    "consumeType": "ap",
+                    "consume": 5,
+                    "openedAt": 100,
+                    "closedAt": 9999999,
+                    "phases": [1],
+                    "releaseConditions": [],
+                    "releaseOverwrites": []
+                }]
+            }]
+        },
+        {
+            "id": 8499,
+            "eventId": 80999,
+            "name": "Future War",
+            "flags": ["isEvent"],
+            "spots": [{
+                "id": 4,
+                "quests": [{
+                    "id": 94999,
+                    "name": "Future Event Quest",
+                    "type": "event",
+                    "warId": 8499,
+                    "consumeType": "ap",
+                    "consume": 40,
+                    "openedAt": 3000,
+                    "closedAt": 4000,
+                    "phases": [1],
+                    "releaseConditions": [],
+                    "releaseOverwrites": []
+                }]
+            }]
+        }
+    ]);
+    src.overrides.insert(
+        "/export/TW/nice_war.json".into(),
+        serde_json::to_vec(&tw_wars).unwrap(),
+    );
+    app.refresh(&src, Region::TW).unwrap();
+
+    // At now=1500: TW sees ONLY its ongoing limited event quest 94001 (not future 94002, not LB7, not Main Interlude, not future war, not JP's 9001!)
+    let tw = app.list_quests(Region::TW, 1500).unwrap();
+    assert_eq!(tw.region, Region::TW);
+    assert_eq!(tw.reset_offset_seconds, 8 * 3600);
+    assert_eq!(
+        tw.event.iter().map(|e| e.quest.id).collect::<Vec<_>>(),
+        vec![94001]
+    );
+    // LB7 free quest moves into `free`
+    assert_eq!(
+        tw.free.iter().map(|e| e.quest.id).collect::<Vec<_>>(),
+        vec![93031]
+    );
+    // After TW event ends (now=2500): TW has no ongoing limited event quests
+    let tw_after = app.list_quests(Region::TW, 2500).unwrap();
+    assert!(tw_after.event.is_empty());
+
+    // Strict server isolation: JP still sees ONLY JP's fixture event quests (9001, 9002), never TW's 94001
+    let jp = app.list_quests(Region::JP, 1500).unwrap();
+    assert_eq!(jp.region, Region::JP);
+    assert_eq!(jp.reset_offset_seconds, 9 * 3600);
+    assert_eq!(
+        jp.event.iter().map(|e| e.quest.id).collect::<Vec<_>>(),
+        vec![9001, 9002]
     );
 }
 #[test]

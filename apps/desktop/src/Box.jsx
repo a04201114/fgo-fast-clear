@@ -17,7 +17,12 @@ import {
   regions,
   unsure,
 } from "./box-data.js";
-import { fallbacks, importState, importErrors } from "./layout.js";
+import {
+  fallbacks,
+  importState,
+  importErrors,
+  importReason,
+} from "./layout.js";
 import {
   android,
   saveBox,
@@ -205,7 +210,8 @@ export function ImportPage({ source, recovery, autoPick }) {
     [idx, index] = useState(recovery?.meta?.index || 0),
     [preview, setPreview] = useState(recovery?.preview),
     [busy, work] = useState(""),
-    [error, fail] = useState("");
+    [error, fail] = useState(""),
+    [detail, setDetail] = useState("");
   const dest =
     preview?.region ||
     (ch ? meta?.accounts?.[idx]?.region : meta?.region) ||
@@ -221,11 +227,12 @@ export function ImportPage({ source, recovery, autoPick }) {
     clearTimeout(current.poll);
     return discard(current.id);
   }
-  function clear(reason = "") {
+  function clear(reason = "", reasonDetail = "") {
     const done = dispose();
     setMeta(null);
     setPreview(null);
     fail(reason);
+    setDetail(reasonDetail);
     work("");
     return done;
   }
@@ -269,8 +276,15 @@ export function ImportPage({ source, recovery, autoPick }) {
           try {
             m = { ...inspectBox(bytes, source), size: bytes.length };
             await prepare(bytes, a.region, source, null, s.id, true);
-          } catch {
-            if (s === session.current) await clear("E5");
+          } catch (e) {
+            if (s === session.current) {
+              const info = importReason(
+                String(e),
+                a.region,
+                regions[a.region],
+              );
+              await clear("E5", info);
+            }
             return;
           }
         }
@@ -285,7 +299,11 @@ export function ImportPage({ source, recovery, autoPick }) {
       index(m.index || 0);
       work("");
     } catch (e) {
-      if (session.current === s) await clear(String(e) === "E5" ? "E5" : "E3");
+      if (session.current === s) {
+        const raw = String(e);
+        const info = importReason(raw, dest, regions[dest]);
+        await clear(raw === "E5" || info ? "E5" : "E3", info);
+      }
     } finally {
       bytes?.fill(0);
     }
@@ -353,16 +371,26 @@ export function ImportPage({ source, recovery, autoPick }) {
     if (!s || busy || !meta) return;
     work("verify");
     try {
-      await a.ensureCatalog(dest);
+      try {
+        await a.ensureCatalog(dest);
+      } catch {
+        if (session.current === s) {
+          clear("E5", importReason("E_CATALOG_SYNC", dest, regions[dest]));
+        }
+        return;
+      }
       if (session.current !== s) return;
       const draft = await prepare(null, dest, source, ch ? idx : null, s.id);
       if (session.current !== s) return;
 
       setMeta(null);
       setPreview(draft);
+      setDetail("");
       work("");
-    } catch {
-      if (session.current === s) clear("E5");
+    } catch (e) {
+      if (session.current === s) {
+        clear("E5", importReason(String(e), dest, regions[dest]));
+      }
     }
   }
   async function commit() {
@@ -437,6 +465,7 @@ export function ImportPage({ source, recovery, autoPick }) {
             <h3 tabIndex={-1} ref={heading}>
               {importErrors[error]}
             </h3>
+            {detail && <p>{detail}</p>}
             {fallbacks.map((method) => (
               <button
                 key={method}

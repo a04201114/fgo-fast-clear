@@ -251,6 +251,8 @@ pub struct GrailCost {
 pub struct Event {
     pub id: Id,
     pub name: String,
+    #[serde(default, rename = "type")]
+    pub kind: String,
     pub started_at: i64,
     pub ended_at: i64,
     pub war_ids: Vec<Id>,
@@ -261,6 +263,8 @@ pub struct War {
     pub id: Id,
     pub name: String,
     pub event_id: Id,
+    #[serde(default)]
+    pub flags: Vec<String>,
     pub spots: Vec<Spot>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -289,9 +293,17 @@ pub struct Quest {
     #[serde(default)]
     pub release_overwrites: Vec<ReleaseOverwrite>,
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReleaseOverwrite {
+    #[serde(default)]
+    pub priority: Option<i64>,
+    #[serde(default)]
+    pub cond_type: Option<String>,
+    #[serde(default)]
+    pub cond_id: Option<i64>,
+    #[serde(default)]
+    pub cond_num: Option<i64>,
     pub started_at: Option<i64>,
     pub ended_at: Option<i64>,
 }

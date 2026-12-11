@@ -79,6 +79,21 @@ pub struct MaterialLookup {
     /// Empty or absent samples cannot establish a zero rate.
     pub unknown: Vec<(Id, u32)>,
 }
+#[derive(Clone, Debug, Serialize)]
+pub struct QuestEntry {
+    pub quest: Quest,
+    pub availability: String,
+}
+#[derive(Clone, Debug, Serialize)]
+pub struct RegionalQuests {
+    pub region: Region,
+    pub now: i64,
+    pub weekday: u32,
+    pub reset_offset_seconds: i64,
+    pub event: Vec<QuestEntry>,
+    pub daily: Vec<QuestEntry>,
+    pub free: Vec<QuestEntry>,
+}
 fn growth(curve: &[u32], level: u32) -> Result<u32> {
     let index = level.checked_sub(1).context("invalid level zero")? as usize;
     curve
@@ -93,9 +108,37 @@ impl Backend {
         })
     }
     pub fn data(&self, region: Region) -> Result<GameData> {
-        self.store
+        let data = self
+            .store
             .game(region)?
-            .context("regional catalog has not been synced")
+            .context("regional catalog has not been synced")?;
+        ensure!(
+            data.region == region,
+            "regional catalog mismatch: expected {}, found {}",
+            region.code(),
+            data.region.code()
+        );
+        Ok(data)
+    }
+    pub fn list_quests(&self, region: Region, now: i64) -> Result<RegionalQuests> {
+        let game = self.data(region)?;
+        let rows = |list: Vec<quests::Listing<'_>>| {
+            list.into_iter()
+                .map(|entry| QuestEntry {
+                    quest: entry.quest.clone(),
+                    availability: format!("{:?}", entry.availability),
+                })
+                .collect()
+        };
+        Ok(RegionalQuests {
+            region,
+            now,
+            weekday: quests::weekday(region, now),
+            reset_offset_seconds: quests::daily_reset_offset_seconds(region),
+            event: rows(quests::event_quests(&game, now)),
+            daily: rows(quests::daily_quests(&game, now)),
+            free: rows(quests::free_quests(&game, now)),
+        })
     }
     pub fn status(&self, region: Region) -> Result<CatalogStatus> {
         let data = self.store.game(region)?;

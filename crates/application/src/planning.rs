@@ -7,7 +7,7 @@ pub use fgo_fga_export::{Export, Settings as ExportSettings};
 pub fn parse_fga(bytes: &[u8]) -> Result<FgaFile> {
     fgo_fga_export::decode_file(bytes)
 }
-pub use fgo_importer::{export_box, Format, ManualBox as Preset};
+pub use fgo_importer::{decode_document, export_box, Format, ManualBox as Preset};
 #[cfg(not(target_os = "android"))]
 pub use fgo_local_bridge::{Availability as ImportAvailability, Bridge, Status as ImportStatus};
 use fgo_simulator::Encounter;

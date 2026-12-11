@@ -1,10 +1,18 @@
 export const regions = {
   JP: "日服",
-  TW: "台服",
   NA: "美服",
-  CN: "中服",
+  TW: "台服",
+  CN: "簡中服",
   KR: "韓服",
 };
+export const regionOptions = [
+  { code: "JP", name: "日服", reset: "UTC+9 · 00:00 換日" },
+  { code: "NA", name: "美服", reset: "UTC+0 · 00:00 換日" },
+  { code: "TW", name: "台服", reset: "UTC+8 · 00:00 換日" },
+  { code: "CN", name: "簡中服", reset: "UTC+8 · 00:00 換日" },
+  { code: "KR", name: "韓服", reset: "UTC+9 · 00:00 換日" },
+];
+export const weekdays = ["週日", "週一", "週二", "週三", "週四", "週五", "週六"];
 export const byteLimit = 128 * 1024 * 1024;
 const safeKeys = new Set(
   "response nid resCode cache replaced updated userGame userSvt userSvtStorage userSvtAppendPassiveSkill userSvtAppendPassiveSkillLv userItem userEquip userSvtCoin id svtId lv qp num limitCount adjustAtk treasureDeviceLv1 skillLv1 skillLv2 skillLv3 itemId equipId unlockNums updatedAt".split(
@@ -46,7 +54,10 @@ export function inspectBox(bytes, source) {
     throw new Error("請選擇 1 B 到 128 MiB 的檔案");
   let doc;
   try {
-    doc = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    const text = new TextDecoder("utf-8", { fatal: true })
+      .decode(bytes)
+      .replace(/^\uFEFF/, "");
+    doc = JSON.parse(text);
   } catch {
     throw new Error("無法讀取 UTF-8 JSON。請貼上完整 Response 或重新選檔。");
   }
@@ -73,7 +84,7 @@ export function inspectBox(bytes, source) {
     const accounts = doc.users.map((user, index) => {
       if (!user || Array.isArray(user) || typeof user !== "object")
         throw new Error("備份內的帳號格式不正確");
-      const code = user.region === undefined ? "JP" : user.region;
+      const code = user.region == null ? "JP" : user.region;
       if (
         typeof code !== "string" ||
         !Object.hasOwn(regions, code.toUpperCase())
@@ -82,7 +93,7 @@ export function inspectBox(bytes, source) {
       const region = code.toUpperCase();
       return { index, region, count: Object.keys(user?.servants || {}).length };
     });
-    const selected = Number(doc.curUserKey || 0);
+    const selected = Number(doc.curUserKey ?? 0);
     return { accounts, index: accounts[selected] ? selected : 0 };
   }
   const sections = [doc.cache?.replaced, doc.cache?.updated].filter(

@@ -5,7 +5,7 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "test": "node --test src/box-data.test.js && vitest run src/layout.test.js src/import.test.jsx",
+    "test": "node --test src/box-data.test.js && vitest run src/layout.test.js src/import.test.jsx src/region-quests.test.jsx",
     "dev": "vite --host 127.0.0.1 --port 1420 --strictPort",
     "build": "vite build",
     "tauri": "tauri"

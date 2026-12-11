@@ -87,6 +87,11 @@ fn decode(bytes: &[u8], region: Region) -> Result<Value> {
     };
     parse_text(std::str::from_utf8(&plain)?, region)
 }
+/// Decode a user-selected JSON export (plain UTF-8 with optional BOM, gzip/zlib/deflate,
+/// or TW/CN percent-encoded base64) without requiring a region ahead of time.
+pub fn decode_document(bytes: &[u8]) -> Result<Value> {
+    decode(bytes, Region::TW)
+}
 /// A Chaldea backup may contain multiple users. None selects its curUserKey.
 pub fn import_bytes(
     bytes: &[u8],

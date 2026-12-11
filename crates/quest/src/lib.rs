@@ -11,36 +11,117 @@ pub enum Availability {
     Conditional,
 }
 
-/// Sunday is zero. Daily-gate calendars use server midnight (NA uses UTC).
-fn weekday(region: Region, ts: i64) -> u32 {
-    let offset = match region {
+/// Server daily-quest reset offset from UTC in seconds.
+/// - JP / KR: UTC+9 (00:00 JST / KST = 15:00 UTC)
+/// - TW / CN: UTC+8 (00:00 CST = 16:00 UTC)
+/// - NA: UTC+0 (00:00 UTC = 16:00 PST / 17:00 PDT)
+pub fn daily_reset_offset_seconds(region: Region) -> i64 {
+    match region {
         Region::NA => 0,
-        Region::JP | Region::KR => 9,
-        Region::TW | Region::CN => 8,
-    };
-    ((i128::from(ts) + offset * 3600).div_euclid(86400) + 4).rem_euclid(7) as u32
+        Region::JP | Region::KR => 9 * 3600,
+        Region::TW | Region::CN => 8 * 3600,
+    }
 }
+
+/// Sunday is zero. Daily-gate calendars use server daily reset midnight.
+pub fn weekday(region: Region, ts: i64) -> u32 {
+    let offset = i128::from(daily_reset_offset_seconds(region));
+    ((i128::from(ts) + offset).div_euclid(86400) + 4).rem_euclid(7) as u32
+}
+
+fn eval_condition(
+    region: Region,
+    quest: &Quest,
+    now: i64,
+    day: u32,
+    kind: &str,
+    target_id: i64,
+    value: i64,
+) -> Availability {
+    match kind {
+        "none" => Availability::Open,
+        "date" => {
+            if value > 0 && now < value {
+                Availability::Closed
+            } else {
+                Availability::Open
+            }
+        }
+        "weekdays" => {
+            if target_id & (1 << (day + 1)) == 0 {
+                Availability::Closed
+            } else {
+                Availability::Open
+            }
+        }
+        "weekday" => {
+            if day != weekday(region, quest.opened_at) {
+                Availability::Closed
+            } else {
+                Availability::Open
+            }
+        }
+        _ => Availability::Conditional,
+    }
+}
+
 pub fn availability(region: Region, quest: &Quest, now: i64) -> Availability {
     if now < quest.opened_at || now >= quest.closed_at {
         return Availability::Closed;
     }
-    if quest.release_overwrites.iter().any(|rule| {
-        rule.started_at.is_none_or(|start| start <= now)
-            && rule.ended_at.is_none_or(|end| now < end)
-    }) {
-        return Availability::Conditional;
-    }
     let day = weekday(region, now);
+    let active_overwrites: Vec<&ReleaseOverwrite> = quest
+        .release_overwrites
+        .iter()
+        .filter(|rule| {
+            rule.started_at.is_none_or(|start| start <= now)
+                && rule.ended_at.is_none_or(|end| now < end)
+        })
+        .collect();
+    if !active_overwrites.is_empty() {
+        let max_priority = active_overwrites
+            .iter()
+            .map(|r| r.priority.unwrap_or(0))
+            .max()
+            .unwrap_or(0);
+        let mut state = Availability::Open;
+        for rule in active_overwrites
+            .into_iter()
+            .filter(|r| r.priority.unwrap_or(0) == max_priority)
+        {
+            let Some(kind) = rule.cond_type.as_deref() else {
+                return Availability::Conditional;
+            };
+            match eval_condition(
+                region,
+                quest,
+                now,
+                day,
+                kind,
+                rule.cond_id.unwrap_or(0),
+                rule.cond_num.unwrap_or(0),
+            ) {
+                Availability::Closed => return Availability::Closed,
+                Availability::Conditional => state = Availability::Conditional,
+                Availability::Open => {}
+            }
+        }
+        return state;
+    }
     let mut state = Availability::Open;
     for condition in &quest.release_conditions {
-        match condition.kind.as_str() {
-            "none" => {}
-            "weekdays" if condition.target_id & (1 << (day + 1)) == 0 => {
-                return Availability::Closed
-            }
-            "weekday" if day != weekday(region, quest.opened_at) => return Availability::Closed,
-            "weekdays" | "weekday" => {}
-            _ => state = Availability::Conditional,
+        match eval_condition(
+            region,
+            quest,
+            now,
+            day,
+            condition.kind.as_str(),
+            condition.target_id,
+            condition.value,
+        ) {
+            Availability::Closed => return Availability::Closed,
+            Availability::Conditional => state = Availability::Conditional,
+            Availability::Open => {}
         }
     }
     state
@@ -69,26 +150,42 @@ fn open_quests<'a>(
     }
     by_id.into_values().collect()
 }
+fn is_limited_event_war(war: &War) -> bool {
+    if war.id == 1002 {
+        return false;
+    }
+    if war.flags.iter().any(|f| f == "mainScenario" || f == "shop") {
+        return false;
+    }
+    war.flags.is_empty() || war.flags.iter().any(|f| f == "isEvent")
+}
 pub fn event_quests(game: &GameData, now: i64) -> Vec<Listing<'_>> {
     let ongoing: Vec<_> = game
         .events
         .values()
-        .filter(|e| e.started_at <= now && now < e.ended_at)
+        .filter(|e| {
+            e.started_at <= now
+                && now < e.ended_at
+                && (e.kind.is_empty() || matches!(e.kind.as_str(), "eventQuest" | "warBoard"))
+        })
         .collect();
     open_quests(game, now, |w| {
-        ongoing
-            .iter()
-            .any(|e| e.war_ids.contains(&w.id) || w.event_id == e.id)
+        is_limited_event_war(w)
+            && ongoing
+                .iter()
+                .any(|e| e.war_ids.contains(&w.id) || w.event_id == e.id)
     })
 }
 pub fn daily_quests(game: &GameData, now: i64) -> Vec<Listing<'_>> {
     open_quests(game, now, |w| w.id == 1002)
 }
 pub fn free_quests(game: &GameData, now: i64) -> Vec<Listing<'_>> {
-    open_quests(game, now, |w| w.event_id == 0 && w.id != 1002)
-        .into_iter()
-        .filter(|entry| entry.quest.kind == "free")
-        .collect()
+    open_quests(game, now, |w| {
+        w.id != 1002 && (w.event_id == 0 || w.flags.iter().any(|f| f == "mainScenario"))
+    })
+    .into_iter()
+    .filter(|entry| entry.quest.kind == "free")
+    .collect()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

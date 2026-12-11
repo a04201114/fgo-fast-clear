@@ -70,24 +70,33 @@ pub(crate) async fn pick_document<R: Runtime>(
             let mut options = OpenOptions::new();
             options.read(true);
             let file = app.fs().open(FilePath::Url(uri), options)?;
-            anyhow::ensure!(file.metadata()?.is_file(), "select a local file");
+            // Android SAF document providers (e.g. Downloads, MediaStore, shared folders) can return
+            // readable content pipe/proxy FDs whose fstat is not S_IFREG; reject only directories.
+            if let Ok(meta) = file.metadata() {
+                anyhow::ensure!(!meta.is_dir(), "select a local file");
+            }
             Ok(Some(drafts.stage(id, file).map_err(|e| {
                 if e.is::<std::io::Error>() {
                     anyhow::anyhow!("E3")
                 } else {
-                    anyhow::anyhow!("E5")
+                    let msg = e.to_string();
+                    match msg.as_str() {
+                        "E_WRONG_FORMAT_CHALDEA" | "E_WRONG_FORMAT_PORTABLE" | "E_FORMAT" => {
+                            anyhow::anyhow!("{msg}")
+                        }
+                        _ => anyhow::anyhow!("E5"),
+                    }
                 }
             })?))
         })();
         if !matches!(result, Ok(Some(_))) {
             drafts.discard(id);
         }
-        result.map_err(|e| {
-            if e.to_string() == "E5" {
-                "E5".to_string()
-            } else {
-                "E3".to_string()
+        result.map_err(|e| match e.to_string().as_str() {
+            "E5" | "E_WRONG_FORMAT_CHALDEA" | "E_WRONG_FORMAT_PORTABLE" | "E_FORMAT" => {
+                e.to_string()
             }
+            _ => "E3".to_string(),
         })
     })
     .await

@@ -13,6 +13,7 @@ const LIMIT: usize = 128 * 1024 * 1024;
 #[serde(default)]
 pub(crate) struct Preferences {
     active: Option<Region>,
+    region_confirmed: bool,
     regions: BTreeMap<Region, RegionPrefs>,
 }
 #[derive(Default, Serialize, Deserialize)]
@@ -128,8 +129,7 @@ impl Drafts {
 
     fn stage_bytes(&self, id: u32, data: Zeroizing<Vec<u8>>) -> anyhow::Result<Value> {
         ensure!(self.active(id) && data.len() <= LIMIT, "invalid document");
-        let doc: Value =
-            serde_json::from_slice(&data).map_err(|_| anyhow::anyhow!("invalid document"))?;
+        let doc: Value = decode_document(&data).map_err(|_| anyhow::anyhow!("invalid document"))?;
         let format = self
             .0
             .lock()
@@ -145,10 +145,10 @@ impl Drafts {
         };
         let mut meta = match format {
             Format::Chaldea => {
-                ensure!(
-                    doc["version"] == 4 || doc["version"] == "4",
-                    "invalid backup"
-                );
+                if doc["box_version"] == 1 {
+                    anyhow::bail!("E_WRONG_FORMAT_PORTABLE");
+                }
+                ensure!(doc["version"] == 4 || doc["version"] == "4", "E_FORMAT");
                 let users = doc["users"].as_array().context("invalid users")?;
                 ensure!(
                     !users.is_empty() && users.len() <= 1024,
@@ -159,19 +159,24 @@ impl Drafts {
                     ensure!(user.is_object(), "invalid account");
                     let r = user
                         .get("region")
+                        .filter(|v| !v.is_null())
                         .map(region)
                         .transpose()?
                         .unwrap_or(Region::JP);
                     accounts.push(json!({"index":index,"region":r,"count":user["servants"].as_object().map_or(0,|m|m.len())}));
                 }
-                let index = doc["curUserKey"]
-                    .as_u64()
+                let index = doc
+                    .get("curUserKey")
+                    .and_then(|v| v.as_u64().or_else(|| v.as_str()?.trim().parse().ok()))
                     .filter(|i| *i < accounts.len() as u64)
                     .unwrap_or(0);
                 json!({"index":index,"accounts":accounts})
             }
             Format::Portable => {
-                ensure!(doc["box_version"] == 1, "unsupported version");
+                if (doc["version"] == 4 || doc["version"] == "4") && doc["users"].is_array() {
+                    anyhow::bail!("E_WRONG_FORMAT_CHALDEA");
+                }
+                ensure!(doc["box_version"] == 1, "E_FORMAT");
                 json!({"region":region(&doc["region"])?})
             }
             Format::Toplogin => {
@@ -297,7 +302,13 @@ pub(crate) async fn stage_box(drafts: State<'_, Drafts>, request: Request<'_>) -
         Ok(bytes) => {
             let data = Zeroizing::new(bytes.to_vec());
             tauri::async_runtime::spawn_blocking(move || {
-                state.stage_bytes(id, data).map_err(|_| "E5".to_string())
+                state.stage_bytes(id, data).map_err(|e| {
+                    let msg = e.to_string();
+                    match msg.as_str() {
+                        "E_WRONG_FORMAT_CHALDEA" | "E_WRONG_FORMAT_PORTABLE" | "E_FORMAT" => msg,
+                        _ => "E5".to_string(),
+                    }
+                })
             })
             .await
             .map_err(error)?
@@ -360,9 +371,18 @@ async fn prepare(
             format,
             user_index,
         };
-        let snapshot = b
-            .project_box(&q, &data)
-            .map_err(|_| anyhow::anyhow!("匯入失敗。請確認圖鑑、服別與養成欄位。"))?;
+        let _ = b
+            .data(region)
+            .map_err(|_| anyhow::anyhow!("E_CATALOG_MISSING"))?;
+        let snapshot = b.project_box(&q, &data).map_err(|e| {
+            let msg = e.to_string();
+            let code = match msg.as_str() {
+                "E_REGION_MISMATCH" | "E_EMPTY_BOX" | "E_MYSTIC_CODE" | "E_CE_TRAINING"
+                | "E_SERVANT_TRAINING" | "E_FORMAT" | "E_PARSE" => msg.as_str(),
+                _ => "E5",
+            };
+            anyhow::anyhow!("{code}")
+        })?;
         drop(data);
         let current = b.store.latest_player(region, PROFILE)?;
         // Match identical copies first. Reordering cards must not count as training.
@@ -482,6 +502,23 @@ mod tests {
         assert!(state.stage(id, input.as_slice()).is_err());
         state.discard(id);
         assert!(!state.active(id));
+    }
+    #[test]
+    fn chaldea_2_6_2_staging_handles_bom_lowercase_region_null_region_and_string_index() {
+        let state = Drafts::default();
+        let id = state
+            .start(Format::Chaldea, Duration::from_secs(5))
+            .unwrap();
+        let mut input = b"\xef\xbb\xbf".to_vec();
+        input.extend_from_slice(
+            br#"{"version":4,"appVer":"2.6.2","curUserKey":"1","users":[{"region":"tw","servants":{"1":{}}},{"region":null,"servants":{}}]}"#,
+        );
+        state.claim(id).unwrap();
+        let meta = state.stage(id, input.as_slice()).unwrap();
+        assert_eq!(meta["index"], 1);
+        assert_eq!(meta["accounts"][0]["region"], "TW");
+        assert_eq!(meta["accounts"][1]["region"], "JP");
+        state.discard(id);
     }
     #[test]
     fn expired_or_cancelled_drafts_cannot_replace_newer_imports() {

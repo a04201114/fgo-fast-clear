@@ -8,7 +8,7 @@ import {
   SyncCard,
   usePhone,
 } from "./ui.jsx";
-import { classes } from "./box-data.js";
+import { classes, regionOptions, regions, weekdays } from "./box-data.js";
 import { call } from "./platform.js";
 
 export function QuestPage() {
@@ -399,15 +399,18 @@ export function Picker() {
     [attempt, retry] = useState(0);
   useEffect(() => {
     let alive = true;
+    const expectedRegion = a.region;
+    load(null);
+    fail("");
+    more(50);
     if (a.catalog?.version)
       call("list_quests", {
-        region: a.region,
+        region: expectedRegion,
         now: Math.floor(Date.now() / 1000),
       })
         .then((x) => {
-          if (alive) {
+          if (alive && (!x?.region || x.region === expectedRegion)) {
             load(x);
-            if (!x.event.length) tab("daily");
           }
         })
         .catch(() => {
@@ -416,12 +419,19 @@ export function Picker() {
     return () => {
       alive = false;
     };
-  }, [a.region, a.catalog?.version?.hash, attempt]);
+  }, [
+    a.region,
+    a.catalog?.version?.hash,
+    a.catalog?.version?.timestamp,
+    attempt,
+  ]);
   const favorites = a.regPrefs.favorites || [];
   const rows =
     (group === "event"
       ? list?.event
-      : [...(list?.daily || []), ...(list?.free || [])]) || [];
+      : group === "daily"
+        ? list?.daily
+        : list?.free) || [];
   const filtered = rows
     .filter(
       ({ quest }) =>
@@ -436,6 +446,11 @@ export function Picker() {
         (y.quest.recommendLv || "").includes("90++") -
         (x.quest.recommendLv || "").includes("90++"),
     );
+  const regionName = regions[a.region] || a.region;
+  const resetInfo =
+    regionOptions.find((x) => x.code === a.region)?.reset || "";
+  const dayLabel =
+    list && Number.isInteger(list.weekday) ? weekdays[list.weekday] || "" : "";
   function choose(quest) {
     if (quest.phases.length <= 1) {
       a.choose(quest, quest.phases[0] || 1);
@@ -462,6 +477,9 @@ export function Picker() {
     <>
       <div className="pageTitle">
         <h2>選擇關卡</h2>
+        <p>
+          目前伺服器：{a.region} · {regionName}
+        </p>
       </div>
       <input
         className="search"
@@ -479,14 +497,29 @@ export function Picker() {
       />
       <div className="segments">
         {[
-          ["event", "活動"],
-          ["daily", "日常 / Free"],
+          ["event", list ? `活動 (${list.event.length})` : "活動"],
+          ["daily", list ? `日常 (${list.daily.length})` : "日常"],
+          ["free", list ? `Free (${list.free.length})` : "Free"],
         ].map(([k, t]) => (
-          <button key={k} aria-pressed={group === k} onClick={() => tab(k)}>
+          <button
+            key={k}
+            aria-pressed={group === k}
+            onClick={() => {
+              tab(k);
+              more(50);
+            }}
+          >
             {t}
           </button>
         ))}
       </div>
+      {group === "daily" && list && (
+        <p className="caption">
+          {a.region} · {regionName}今日開放日常
+          {dayLabel ? `（${dayLabel}` : ""}
+          {dayLabel && resetInfo ? ` · ${resetInfo}）` : dayLabel ? "）" : ""}
+        </p>
+      )}
       <div className="line">
         <button aria-pressed={showFav} onClick={() => fav(!showFav)}>
           ☆ 收藏
@@ -514,6 +547,25 @@ export function Picker() {
         <SyncCard />
       ) : !list && !error ? (
         <p role="status">讀取 {a.region} 關卡…</p>
+      ) : !rows.length ? (
+        group === "event" ? (
+          <>
+            <Empty title={`${a.region} 目前沒有進行中的活動關卡`}>
+              {regionName}目前無開放中的期間限定活動，可切換至「日常」或「Free」分頁。
+            </Empty>
+            <button type="button" onClick={() => tab("daily")}>
+              查看今日日常
+            </button>
+          </>
+        ) : group === "daily" ? (
+          <Empty title={`${a.region} 今日沒有開放中的日常關卡`}>
+            請確認該服圖鑑是否已同步至最新版本。
+          </Empty>
+        ) : (
+          <Empty title={`${a.region} 目前沒有 Free Quest`}>
+            請確認該服圖鑑是否已同步。
+          </Empty>
+        )
       ) : !filtered.length ? (
         <Empty title="沒有符合的關卡">調整搜尋、收藏或活動分類。</Empty>
       ) : (
