@@ -1,170 +1,250 @@
-# FGO Fast Clear
+# FGO Fast Clear（FGO 自動最快通關計算器）
 
-A local Rust backend for cataloging a Fate/Grand Order Box and planning farming runs. The simulator replays timed turns, the solver compares parties and the advisor prices upgrades against the imported Box. The Windows Tauri application exposes those operations, FGA export and one-shot local import to its frontend. See the [M3–M5 backend and IPC verification](docs/backend-m3-m5.md) for payloads, compatibility evidence, test results and simulation coverage.
+[![Android arm64 APK](https://github.com/a04201114/fgo-fast-clear/actions/workflows/android-apk.yml/badge.svg)](https://github.com/a04201114/fgo-fast-clear/actions/workflows/android-apk.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-## Run a preview
+一款以 **Rust 核心 + Tauri 2（Android APK / 桌面端）** 打造、純本機運作的 *Fate/Grand Order* 周回配隊計算器。只需給定**目標關卡、個人 Box 與加成條件**，即可自動反推**體感秒數最短**的穩定通關陣容，並直接匯出給 Fate/Grand Automata（FGA）使用。
 
-From the repository root, these commands fetch the NA catalog and a public Fuyuki phase, then import the included synthetic Tamamo Cat Box. The second command reuses the cached phase. Pass `-` in place of the Box path to read pasted JSON from standard input.
+---
 
-```powershell
+## 目錄
+
+- [核心特色](#核心特色)
+- [下載與安裝（Android APK）](#下載與安裝android-apk)
+- [快速上手](#快速上手)
+  - [1. 同步圖鑑與匯入 Box（四種方式）](#1-同步圖鑑與匯入-box四種方式)
+  - [2. 選擇關卡與設定約束條件](#2-選擇關卡與設定約束條件)
+  - [3. 匯出至 FGA](#3-匯出至-fga)
+- [專案架構與本機建置](#專案架構與本機建置)
+  - [Rust Workspace 模組切分](#rust-workspace-模組切分)
+  - [常用測試與開發指令](#常用測試與開發指令)
+  - [Tauri 2 Android 建置環境需求](#tauri-2-android-建置環境需求)
+- [資料來源署名](#資料來源署名)
+- [免責聲明](#免責聲明)
+- [授權條款（MIT License）](#授權條款mit-license)
+
+---
+
+## 核心特色
+
+- **給定「關卡＋Box＋加成」自動反推最快陣容**：依據實測寶具動畫秒數、按鍵操作與換人開銷，自動排序體感耗時最短的周回隊伍，而不只是單純算傷害。
+- **0.9x 零隨機驗算＋省鍵裁剪**：預設以最低 `0.9x` 傷害亂數與每段 Hit 過量擊殺（Overkill）精確驗證傷害與 NP 回收，確保零隨機翻車；同時自動裁剪冗餘技能按鍵與非必要換人。
+- **「差一點點」養成建議**：當現有練度略差一線時，透過實際戰鬥重播評估最小養成成本，並明確標註是否需要消耗 **Lv.10 傳承結晶** 或 **聖杯** 等稀缺資源，幫助決定是否值得投入。
+- **直屏／橫屏 6 種響應式版面**：Android 與瀏覽器預覽共用 6 種視窗模式——直屏 `P`／緊湊直屏 `PS`、橫屏單欄 `LC`／橫屏雙欄 `LD`、中等視窗 `M` 與平板寬屏 `T`（扣除邊距與側邊導覽列後內容寬度達 584px 啟用雙欄、結果頁寬 ≥ 1200px 且內容寬 ≥ 956px 顯示三欄固定 FGA 匯出欄、波次時間軸於 632px 以上並排呈現）；螢幕旋轉時就地切換並於同行程內保留進行中的匯入與搜尋狀態（桌面端殼層維持單欄版面）。
+- **純本機 SQLite 離線運算與去識別移轉**：支援 JP / NA / TW / CN / KR 五大伺服器公開圖鑑同步；完成初次同步後，日常查表、試算與配隊皆可離線執行，並支援以去識別 Box JSON v1 在電腦與手機間安全移轉資料。
+
+---
+
+## 下載與安裝（Android APK）
+
+### 系統需求
+
+- **作業系統**：Android 9（API 28）含以上
+- **CPU 架構**：`arm64-v8a`（64 位元 ARM 裝置）
+
+### 取得 APK
+
+1. **GitHub Releases**（正式／測試版本發布處）
+   - 前往本倉庫的 [Releases 頁面](https://github.com/a04201114/fgo-fast-clear/releases) 下載最新版的 `fgo-fast-clear-arm64.apk`。
+2. **GitHub Actions Artifact**（最新主線建置）
+   - 每次推送至 `main` 分支都會透過 [.github/workflows/android-apk.yml](.github/workflows/android-apk.yml) 自動編譯 APK。
+   - 登入 GitHub 後前往 [Actions → Android arm64 APK](https://github.com/a04201114/fgo-fast-clear/actions/workflows/android-apk.yml)，點選最新一次成功的工作流，在頁面下方 **Artifacts** 區塊下載 `fgo-fast-clear-arm64-<commit>` 並解壓取得 `fgo-fast-clear-arm64.apk`（Artifact 保留 30 天）。
+
+### 安裝與注意事項
+
+- 首次透過瀏覽器或檔案管理器安裝時，需於 Android 系統設定中允許「安裝未知來源應用程式」。
+- **測試簽章來源一致性**：CI 自動建置的 APK 目前採用開發／測試簽章（`FGO_APK_DEV_SIGN=1`）。若裝置上先前安裝的版本來自**不同建置來源或不同簽章金鑰**（例如本機自行編譯版與 GitHub Actions 下載版之間切換），Android 會因簽章不一致拒絕直接覆蓋安裝；請先備份資料或解除安裝舊版後再重新安裝。
+
+---
+
+## 快速上手
+
+首次開啟 App 後，請先選擇遊玩的伺服器（`JP` / `NA` / `TW` / `CN` / `KR`）並執行一次圖鑑同步，即可開始使用以下流程：
+
+### 1. 同步圖鑑與匯入 Box（四種方式）
+
+本工具提供四種純本機 Box 來源（**不包含任何即時遊戲封包擷取、VPN 或代理攔截功能**），所有檔案／貼上匯入皆設 128 MiB 上限與 5 分鐘逾時保護，替換現有 Box 後並提供 10 秒內「復原」操作：
+
+#### 方式 A：匯入 Chaldea `UserData` v4 JSON（推薦）
+- 支援 Chaldea 匯出的 `UserData` v4 JSON 檔案（同時支援原始 JSON、gzip、zlib、raw DEFLATE 與 Base64 封裝格式）。
+- **Chaldea 行動版匯出路徑**：
+  > `設置` → `資料` → `用戶資料` → `用戶資料(本地)` → `另存新檔`
+- 將存好的檔案於本 App 匯入即可讀取從者、禮裝、魔術禮裝與素材庫存。若匯入檔案未紀錄從者目前等級，系統會依靈基再臨階段的最低等級門檻做保守估算，並於計算結果中清楚標示所採用的假設值。
+
+#### 方式 B：去識別 Box JSON 跨裝置匯出／Android SAF 匯入
+- **電腦版匯出**：於桌面端 Box 頁面完成匯入或手動編輯後，點選 **匯出去識別 Box JSON** 產出 `box_version: 1` 的本機 JSON 檔，移轉至目標裝置。
+- **Android 端 SAF 匯入**：點選 **匯入去識別 Box**，透過系統檔案選擇器（Storage Access Framework / `ACTION_OPEN_DOCUMENT`）選取本機檔案；App 不保留永久 URI 權限，於檢視偵測到的服別與統計摘要並手動確認後才寫入 SQLite。
+- **去識別設計**：僅匯出公開圖鑑 ID 與欄位狀態（服別、從者與經驗、禮裝、素材／QP、從者硬幣、魔術禮裝與五星種火），**不含帳號 ID、暱稱、來源檔名、原始卡片序號或任何登入憑證**；惟養成與庫存組合本身仍具識別性，仍請妥善私密保存。詳細規格與邊界說明見 [docs/landscape-import.md](docs/landscape-import.md)。
+
+#### 方式 C：純本機貼上 `toplogin` 資料
+- 支援直接貼上自行持有的 `toplogin` 回應資料（支援 UTF-8 JSON、gzip、zlib、raw DEFLATE，以及台／陸服常見的 URL-encoded / Base64 封裝，上限 128 MiB）。
+- **隱私與安全設計**：所有解析皆於**本機記憶體內完成**，僅擷取從者、禮裝、魔術禮裝等養成狀態寫入本機 SQLite，**解析後不留存任何敏感憑證、Session 或帳號識別資料，亦不會上傳至任何遠端伺服器**。
+
+#### 方式 D：核心拐手動快選＋假設值試算
+- 不需要匯出存檔也能立即試算：透過內建預設快速勾選常用核心輔助（如阿爾托莉雅・Caster、奧伯龍、光之高揚斯卡婭等）與主力打手，自由調整寶具等級、技能練度或假設 ATK，快速驗證抽卡或養成目標。
+
+### 2. 選擇關卡與設定約束條件
+
+- **關卡選擇**：
+  - **活動關卡**：自動依伺服器目前開放時間列出活動與自由關卡。
+  - **日常關卡**：依各服當地星期自動判別修煉場／種火開放狀態。
+  - **素材反查**：輸入欲刷取的素材，系統依實際掉落期望與 AP 效率排序候選關卡。
+- **配隊約束設定**：
+  - **活動 6 加成 / 5 加成**：可指定全隊 6 張活動／羈絆加成禮裝，或放寬為 5 加成（留 1 格給黑杯／NP 禮裝等輸出禮裝）。
+  - **後排蹭絆位**：指定保留的後排蹭絆格數，並控制是否允許使用換人禮裝。
+  - **Cost 上限**：依御主等級對應的隊伍 Cost 自動排除超重組合。
+  - **0.9x 零隨機驗算 vs 允許補刀**：預設強制 0.9x 最低亂數穩定收掉每波敵人；若 Box 練度暫時不足，可切換允許補刀，或檢視「差一點點」養成建議（附 **Lv.10 傳承結晶／聖杯** 稀缺標註）。
+
+### 3. 匯出至 FGA
+
+找到滿意的陣容後，提供以下方式無縫銜接 [Fate/Grand Automata (FGA)](https://github.com/Fate-Grand-Automata/FGA)：
+
+- **匯出／分享單檔 `.fga`**：產出同時相容 **FGA 官方正式版與 Preview 版** 的 `.fga` 檔案。可透過系統檔案對話框儲存（Android 亦支援透過系統分享選單直接傳送 `.fga`），再於 FGA 進入 Battle Configs → **Import** 匯入整組隊伍與技能指令。
+- **一鍵複製 `autoskill_cmd`**：若已在 FGA 建好腳本，可直接一鍵複製 `autoskill_cmd` 指令字串貼入使用。
+
+---
+
+## 專案架構與本機建置
+
+### Rust Workspace 模組切分
+
+根目錄 `Cargo.toml` 包含 13 個 Workspace 成員（12 個核心函式庫 crate 與 1 個 Tauri 2 應用程式殼層）：
+
+| Crate / 目錄 | 職責說明 |
+| --- | --- |
+| `fgo-domain` (`crates/domain`) | 核心領域模型（`GameData`、`PlayerSnapshot`、`QuestSnapshot`、`SolveRequest`、`BattlePlan`）與寶具動畫秒數表 |
+| `fgo-storage` (`crates/storage`) | 內建 SQLite（`rusqlite` bundled）資料庫、Schema Migration（`001`–`006`）、Box 版本歷史與動畫秒數覆寫快取 |
+| `fgo-catalog` (`crates/catalog`) | Atlas Academy 多伺服器（JP / NA / TW / CN / KR）公開資料同步客戶端與範例 |
+| `fgo-quest` (`crates/quest`) | 活動與日常關卡開放判定、素材掉落期望與 AP 效率計算 |
+| `fgo-importer` (`crates/importer`) | 純本機 `toplogin`、Chaldea `UserData` v4、去識別 Box JSON v1 與手動預設匯入／匯出解析器 |
+| `fgo-simulator` (`crates/simulator`) | 多波次戰鬥狀態機、0.9x 最低亂數傷害公式與每段 Hit 過量擊殺／NP 回收模擬 |
+| `fgo-constraints` (`crates/constraints`) | 隊伍合法性、Cost、加成禮裝、後排蹭絆位與換人規則驗證 |
+| `fgo-solver` (`crates/solver`) | 基於 Rayon 的平行陣容搜尋、體感秒數排序與省鍵裁剪 |
+| `fgo-advisor` (`crates/advisor`) | 以實際重播驗證的「差一點點」養成建議，含 Lv.10 傳承結晶／聖杯稀缺資源標註 |
+| `fgo-fga-export` (`crates/fga-export`) | 單檔 `.fga` 與 `autoskill_cmd` 匯出（相容 FGA 官方版與 Preview 版） |
+| `fgo-application` (`crates/application`) | 整合應用層 API、`preview`／`replay` CLI 範例與端對端整合測試 |
+| `fgo-local-bridge` (`crates/local-bridge`) | 桌面端本機回環（loopback）一次性匯入橋接（Android 目標已排除） |
+| `fgo-desktop` (`apps/desktop`) | Tauri 2 殼層（`src-tauri/`）與 React 19 + Vite 6 前端介面（`src/`） |
+
+### 常用測試與開發指令
+
+> **提醒**：若要在完全離線環境加上 `--offline`，請先於有網路時執行一次 `cargo fetch --locked` 預熱 Cargo 快取。目前主線測試基準為 **Rust 83 項、Node 5 項、Vitest 23 項**全部通過。
+
+```bash
+# 執行全部 Rust Workspace 單元與整合測試（83 tests）
+cargo test --workspace --locked
+
+# 檢查 Rust 型別編譯與程式碼格式
+cargo check --workspace --locked
+cargo fmt --check
+
+# 前端相依安裝、測試與正式建置
+# npm test 會依序執行 node --test src/box-data.test.js（5 tests）
+# 與 vitest run src/layout.test.js src/import.test.jsx（23 tests）
+cd apps/desktop
+npm ci
+npm test
+npm run build
+```
+
+如需於桌面端啟動開發模式（需預先安裝 [Tauri 2 系統相依套件](https://v2.tauri.app/start/prerequisites/)）：
+
+```bash
+cd apps/desktop
+npm run tauri -- dev
+```
+
+亦可直接透過 CLI 執行單次圖鑑同步與傷害預覽（後端驗證紀錄見 [docs/backend-m3-m5.md](docs/backend-m3-m5.md)，橫屏與去識別 Box 移轉細節見 [docs/landscape-import.md](docs/landscape-import.md)）：
+
+```bash
 cargo run -p fgo-catalog --example sync -- public.sqlite3 NA 93000001 3
 cargo run -p fgo-application --example preview -- public.sqlite3 NA demo fixtures/import/public-demo-box.json 1 701602 93000001 3 2
 ```
 
-The preview arguments after the database path are region, local profile, Box file, copy ID, NP ID, quest ID, phase, and wave. Optional final arguments supply total ATK and a single target's wave-specific `uniqueId`. Use `-` for calculated ATK when specifying only a target. The Rust API also accepts a specific owned CE copy and effective combat modifiers.
+### Tauri 2 Android 建置環境需求
 
-This synthetic Chaldea v4 Box records Tamamo Cat and Summer Jeanne at ascension 4. Both lack a current level. The commands print the level assumed for damage, the selected appearance, and the timing source. A trailing `--appearance` selects a standard sprite or an Atlas costume battle-character ID.
+本專案的 Android CI 建置流程定義於 [.github/workflows/android-apk.yml](.github/workflows/android-apk.yml)，本機建置需準備以下環境：
 
-```powershell
-cargo run -p fgo-catalog --example sync -- public.sqlite3 JP 93000001 3
-cargo run -p fgo-application --example preview -- public.sqlite3 JP v4 fixtures/import/chaldea-v4-farmers.json 58 701602 93000001 3 2
-cargo run -p fgo-application --example preview -- public.sqlite3 JP v4 fixtures/import/chaldea-v4-farmers.json 216 203201 93000001 3 2 --appearance ascension:1
+- **JDK 17**（建議 Eclipse Temurin 17）
+- **Node.js 22+**（CI 固定 `22.18.0`）與 npm
+- **Rust 工具鏈**（CI 固定 `1.100.1`）並安裝 Android ARM64 目標：
+  ```bash
+  rustup target add aarch64-linux-android
+  ```
+- **Android SDK 與 NDK**：
+  - Android Command-line Tools 與 `platform-tools`
+  - `platforms;android-37.0`、`build-tools;37.0.0`
+  - `ndk;28.2.13676358`
+  - 設定環境變數 `ANDROID_HOME` 與 `NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358`
+- **Linux 主機額外相依套件**（Ubuntu / Debian）：
+  ```bash
+  sudo apt-get install -y --no-install-recommends \
+    libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev \
+    libayatana-appindicator3-dev libxdo-dev patchelf
+  ```
+
+建置 `arm64-v8a` APK（於 `apps/desktop` 目錄下執行）：
+
+```bash
+FGO_APK_DEV_SIGN=1 npm run tauri -- android build --ci --apk --target aarch64 --split-per-abi
 ```
 
-To start the desktop shell on a machine with Rust, Node, and the native Tauri prerequisites, run the following from `apps/desktop`.
+建置完成後的 APK 位於：
+`apps/desktop/src-tauri/gen/android/app/build/outputs/apk/arm64/release/app-arm64-release.apk`
 
-```powershell
-npm.cmd ci
-npm.cmd run tauri -- dev
+可透過根目錄腳本驗證 APK v2 簽章、`arm64-v8a` ABI、16 KiB ZIP／ELF 頁對齊、Manifest 權限邊界、不含私密檔案，以及 APK 內嵌 `assets/fgo-fast-clear/LICENSE` 與本倉庫 MIT 授權檔一致：
+
+```bash
+python3 scripts/verify_android.py \
+  apps/desktop/src-tauri/gen/android/app/build/outputs/apk/arm64/release/app-arm64-release.apk \
+  --merged apps/desktop/src-tauri/gen/android/app/build/intermediates/merged_manifests/arm64Release/processArm64ReleaseManifest/AndroidManifest.xml
 ```
 
-## Repository layout
+---
+
+## 資料來源署名
+
+本專案得以運作有賴以下社群公開資料與開源專案：
+
+- **[Atlas Academy](https://atlasacademy.io/)**：提供五大伺服器（JP / NA / TW / CN / KR）公開遊戲資料匯出與 API（從者、禮裝、魔術禮裝、關卡、敵人配置、素材掉落與戰鬥公式文件；[API Docs](https://api.atlasacademy.io/docs)）。
+- **[AppMedia](https://appmedia.jp/fategrandorder/75154356)**：部分熱門周回從者之 2 倍速寶具演出秒數基準參考自 AppMedia 公開實測整理（同裝置環境於 Fuyuki X-B 多次實測之中位數）；未收錄之寶具或靈衣則以目標類型與 Hit 數進行標記估算，並支援使用者於本機自訂秒數覆寫。
+- **[Chaldea](https://github.com/chaldea-center/chaldea)**：`UserData` v4 與 `toplogin` 欄位結構解析參考自 Chaldea 開源專案之資料模型定義。
+- **[Fate/Grand Automata (FGA)](https://github.com/Fate-Grand-Automata/FGA)**：`.fga` 檔案匯出結構與 `autoskill_cmd` 語法相容參考自 FGA 開源專案。
+
+---
+
+## 免責聲明
+
+- 本專案為玩家社群製作之**非官方開源輔助計算工具**，與 TYPE-MOON、FGO PROJECT、Lasengle Inc.、Aniplex Inc. 以及各地區代理商無任何關聯、贊助或官方授權關係。
+- *Fate/Grand Order* 及其所有角色、圖示、名稱、遊戲數據與相關商標之著作權均歸其各自權利人所有。
+- 本工具僅進行純本機數據試算、配隊規劃與設定檔格式匯出，**不會修改遊戲檔案、不會即時抓取、攔截或干預遊戲封包，也不會收集或上傳任何玩家帳號資訊**。使用任何第三方輔助工具（含 FGA）前請自行評估並遵守遊戲服務條款，開發者不對因使用本工具所衍生之任何風險負責。
+
+---
+
+## 授權條款（MIT License）
+
+本專案採用 **[MIT License](LICENSE)** 開源授權，Android APK 亦於 `assets/fgo-fast-clear/LICENSE` 內嵌相同授權全文。
 
 ```text
-Cargo.toml / Cargo.lock                 13 workspace members
-crates/
-  domain/                               GameData, PlayerSnapshot, QuestSnapshot,
-                                        SolveRequest, BattlePlan and NP timings
-  storage/migrations/                   SQLite catalog, Box history, presets and caches
-  catalog/                              Regional Atlas client and sync example
-  quest/                                Event and daily availability, empirical material rates
-  importer/                             Offline toplogin, Chaldea v4 and manual Box imports
-  simulator/                            Multiwave battle state and minimum-roll hit traces
-  application/                          Backend entry points, preview/replay examples and integration tests
-  local-bridge/                         One-shot HTTP or TLS import on loopback
-  constraints/  solver/                  Party rules, parallel search, timing and action minimization
-  advisor/  fga-export/                  Replayed upgrade proposals and FGA master-compatible output
-apps/desktop/
-  src/                                  React catalog interface
-  src-tauri/                            Tauri 2 executable and SQLite commands
-fixtures/
-  import/                               Synthetic inputs and independently encoded variants
-  planner/  fga/                         Replay inputs, public projections and FGA compatibility examples
-  atlas/shared/                         Small synthetic exports and a three-enemy phase
-  atlas/farmers/                        Public JP servant and combat-rate projections for preview tests
-  atlas/{JP,NA,TW,CN,KR}/                Regional item fixture and public phase projection
+MIT License
+
+Copyright (c) 2026 a04201114
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ```
-
-## Data and imports
-
-- `catalog::refresh` compares the region's `hash` and `timestamp` from `/info`. It reads `nice_servant`, `nice_equip`, `nice_mystic_code`, `nice_event`, `nice_war`, `nice_item` and `nice_trait` from `/export/{REGION}/`. It also reads `NiceClassRelation`, `NiceClassAttackRate`, `NiceAttributeRelation`, `NiceCard`, `NiceSvtGrailCost` and `NiceConstant`. Each filename ends in `.json`. Trait and constant exports are maps. The six other nice exports are arrays. [Atlas API and export index](https://api.atlasacademy.io/docs) · [Regional manifest](https://api.atlasacademy.io/info)
-- SQLite publishes a complete catalog and its regional head in one transaction, after checking the remote revision again. Concurrent publishers compare against the head they started with. Player imports append immutable revisions. Presets and timing overrides are regional. The phase cache key includes the region, both revision fields, quest and phase. `catalog::refresh_phase` can replace the selected enemy hash and drop samples within a release.
-- `importer::import_bytes` and `import_paste` accept UTF-8, gzip, zlib and raw DEFLATE. For TW and CN they also accept a percent-encoded or plain standard-base64 envelope. The decoder trims the envelope, percent-decodes it, trims again, decodes base64, then parses UTF-8 JSON. The input and inflated-data limits are 128 MiB.
-- Toplogin imports join `cache.replaced` and `cache.updated` by primary key. Later patches fill or override individual fields. When both card rows provide `updatedAt`, the newer row determines overlapping values and location. `userSvt` and `userSvtStorage` share the same per-copy `id` space. The regional master `svtId` separates servants, CEs and unclassified cards. Shared `userSvtAppendPassiveSkill.unlockNums` supplies unlocked levels of one. `userSvtAppendPassiveSkillLv` overrides by copy and slot for 100 through 104. `userEquip` contains Mystic Codes. [Chaldea toplogin and append model](https://github.com/chaldea-center/chaldea/blob/99989d0c70f07c943289f5f745682fb9982a3189/lib/models/gamedata/mst_data.dart) · [Chaldea cache tables](https://github.com/chaldea-center/chaldea/blob/99989d0c70f07c943289f5f745682fb9982a3189/lib/models/gamedata/mst_tables.dart)
-- Chaldea v4 uses `users[curUserKey]` by default. The API also accepts a user index and checks its region. It imports owned `servants[collectionNo].cur` entries, `dupServantMapping`, owned `craftEssences`, items and Mystic Codes. Chaldea stores one CE status per collection number. Its `SvtPlan` records ascension and grails. Imported current servant level stays `Missing` in SQLite. [Chaldea v4 model](https://github.com/chaldea-center/chaldea/blob/99989d0c70f07c943289f5f745682fb9982a3189/lib/models/userdata/userdata.dart) · [JSON field mapping](https://github.com/chaldea-center/chaldea/blob/99989d0c70f07c943289f5f745682fb9982a3189/lib/generated/models/userdata/userdata.g.dart)
-- `Field<T>` records missing, assumed, user-specified and imported actual values. Each populated form can carry zero. Manual presets mark training defaults explicitly, including active skill level 1 and locked appends. `Backend::use_preset` opens a new player revision from a saved preset.
-
-### Training assumptions in previews
-
-`Backend::preview` uses the same calculation for an activated manual preset, toplogin import or Chaldea v4 import. A stored level takes precedence. When the level is missing and the servant has ascended, the preview uses the previous ascension's `limits[].lvMax`, the level required to reach that ascension. For example, Tamamo Cat at ascension 4 must have reached level 70. The fallback is level 1 when the ascension or corresponding public cap is unavailable. The assumption uses ascension alone and can underestimate additional leveling or grailing. A regular catalog refresh upgrades older cached projections with these caps even if the upstream hash is unchanged. [Atlas Tamamo Cat levels and NPs](https://api.atlasacademy.io/nice/JP/servant/701600)
-
-Other missing inputs default to NP level 1, Fou ATK 0 and equipped CE level 1. `Preview.assumptions` names each default actually used and its value, including defaults from a manual preset. Explicit Fou ATK 0 is known. A total-ATK override of 0 produces zero base damage and bypasses the training inputs for ATK. An explicit servant level 0 or NP level 0 produces a validation error when used. Previewing an import leaves its original snapshot intact.
-
-### Fast-speed NP animation timings
-
-AppMedia reports medians from repeated double-speed runs per standard appearance at Fuyuki X-B, using the same device and recording environment with game data downloaded. Timing starts when the NP card disappears and ends on the first visible battlefield frame after the post-damage whiteout. These values describe that animation interval. End-of-wave and return-to-menu time fall outside it. [AppMedia measurements and method](https://appmedia.jp/fategrandorder/75154356)
-
-| Servant | Atlas servant ID | NP IDs sharing the animation | Standard battle appearances 1 / 2 / 3 |
-| --- | ---: | --- | --- |
-| Arash | 201300 | 201301, 201302 | 7.1 s all |
-| Spartacus | 700500 | 700501, 700502 | 9.4 s all |
-| Chen Gong | 504400 | 504401 | 10.6 s all |
-| Habetrot | 404200 | 404201 | 12.1 s all |
-| Nitocris (Caster) | 501200 | 501201, 501202 | 12.8 s all |
-| Edmond Dantès (original Avenger) | 1100200 | 1100201, 1100202 | 10.6 s all |
-| Tamamo Cat | 701600 | 701601, 701602 | 9.7 s all |
-| Mysterious Alter Ego Λ | 304000 | 304001 | 12.3 s all |
-| Space Ishtar (Arts) | 1100900 | 1100901 | 13.9 s all |
-| Jeanne d'Arc (Archer) | 203200 | 203201 | 11.4 / 11.4 / 12.7 s |
-
-AppMedia's ten rows map to 45 exact servant, NP and standard-appearance keys. Base and strengthened IDs share the published animation result when the Atlas original NP, card, motion and hit distribution match. The normal preview returns `PublishedMedian` with AppMedia's URL and measurement convention. The lookup uses the requested NP ID and the assumed highest unlocked standard sprite. Training ascensions 0, 1–2 and 3–4 map to sprites 1, 2 and 3 respectively. Use `preview_with_appearance` or the CLI flag to specify the chosen sprite or costume. [Atlas Tamamo Cat](https://api.atlasacademy.io/nice/JP/servant/701600) · [Atlas Summer Jeanne](https://api.atlasacademy.io/nice/JP/servant/203200) · [Chaldea appearance mapping](https://github.com/chaldea-center/chaldea/blob/99989d0c70f07c943289f5f745682fb9982a3189/lib/models/gamedata/servant.dart)
-
-`Store::set_timing_override(region, animation, milliseconds)` takes precedence for that exact key, including a duration of zero. Space Ishtar's Arts costume 1100930 retains a labeled 15-second starter estimate. Her Buster and Quick IDs 1100997 and 1100998 and other unlisted variants use a labeled target-type and hit-count estimate. These estimates carry no measurement URL. The source table is from JP. Regional clients look up the same IDs, and a saved manual duration is specific to its region. [Atlas Space Ishtar forms and NP cards](https://api.atlasacademy.io/nice/JP/servant/1100900)
-
-## Quests and simulation
-
-Event listings match active events to their wars and check quest time windows. Daily listings use war 1002, region-local calendar days, and the Atlas `weekday` or `weekdays` release conditions. Time ranges use an exclusive end. Account-dependent gates and active release overrides are marked conditional. `Backend::material_lookup` loads selected candidate phases, ranks explicit item rows and identifies unknown samples. [Public daily war](https://api.atlasacademy.io/nice/NA/war/1002) · [Weekday-bit interpretation](https://github.com/chaldea-center/chaldea/blob/99989d0c70f07c943289f5f745682fb9982a3189/lib/app/descriptors/cond_target_value.dart)
-
-Material yield is the sum of `stack size × drop count ÷ runs` across matching phase-level item rows, divided by AP. It is an exact rational. A zero count with positive runs gives known zero. Zero runs or a missing item row leaves yield unknown. Zero AP and non-AP quests have a separate result. The phase totals already include enemy drops. [Atlas drop serializer](https://github.com/atlasacademy/fgo-game-data-api/blob/master/app/core/nice/enemy.py)
-
-`simulator::simulate_np` resolves one damaging NP at overcharge 1 on a selected wave. It supports Arts, Buster, Quick, ordinary ST and AoE damage, defense-piercing damage, signed attack and defense, shared or separate damage/refund card modifiers, NP damage, effective trait power, special defense, NP gain and flat damage/cut. It can resolve guaranteed unconditional self ATK, NP damage and NP gain buffs before the hit. Callers supply other effective combat modifiers. [Atlas damage formula](https://apps.atlasacademy.io/fgo-docs/deeper/battle/damage.html)
-
-Damage uses an exact integer product through the final floor with the regional `ATTACK_RATE_RANDOM_MIN` of 900 per mille. Each nonfinal hit takes its floored share of total damage, and the last hit receives the remainder. Every enemy retains its own HP and hit trace. Reaching zero HP counts as overkill on that hit. [Atlas hit distribution and killing-hit evidence](https://github.com/atlasacademy/fgo-docs#how-the-overkill-bug-happens)
-
-NP gain uses `npGain.np` in ten-thousandths of a full gauge. Offensive refund uses the target's `serverMod.tdRate` in per mille. `defending_refund` uses `npGain.defence` and the attacker's `tdAttackRate`. Each hit floors the gain to hundredths of a percent before applying the overkill factor, then floors again. [Atlas attacking and defending NP formulas](https://apps.atlasacademy.io/fgo-docs/deeper/battle/np.html)
-
-## M0–M2 verification on Windows
-
-Verified on 2026-12-11 in Taiwan with Rust/Cargo 1.100.1, Node 22.18.0, npm 10.9.3, MSVC 14.44.35207 and Windows SDK 10.0.26100.0. From the repository root, set `$taskCache` to the directory containing your toolchain and dependency caches.
-
-```powershell
-$taskCache = Join-Path $env:LOCALAPPDATA 'fgo-fast-clear-tools'
-$env:CARGO_HOME = Join-Path $taskCache 'cargo'
-$env:RUSTUP_HOME = Join-Path $taskCache 'rustup'
-$env:CARGO_TARGET_DIR = Join-Path $taskCache 'target'
-$env:npm_config_cache = Join-Path $taskCache 'npm-cache'
-$env:Path = (Join-Path $env:CARGO_HOME 'bin') + ';' + $env:Path
-$env:CARGO_NET_OFFLINE = 'true'
-cargo --version
-cargo test --offline -p fgo-application --test backend farmer_previews
-cargo test --workspace --offline
-cargo fmt --check
-```
-
-For a clean installation, choose a writable `$taskCache` and set the paths above. Install the Visual Studio C++ desktop workload, Windows SDK, WebView2 runtime and Node. Download the x64 MSVC `rustup-init.exe` into `$taskCache`, then prime the caches once with network access. The existing installation already has these dependencies. [Rust installer](https://rustup.rs/) · [Windows Tauri prerequisites](https://v2.tauri.app/start/prerequisites/#windows)
-
-```powershell
-$env:CARGO_NET_OFFLINE = 'false'
-& (Join-Path $taskCache 'rustup-init.exe') -y --no-modify-path --profile minimal --default-toolchain 1.100.1 --component rustfmt
-cargo fetch --locked --target x86_64-pc-windows-msvc
-Push-Location apps/desktop
-npm.cmd ci
-Pop-Location
-$env:CARGO_NET_OFFLINE = 'true'
-```
-
-The Cargo offline flag controls Rust dependency resolution. The catalog's first sync still needs network access to public Atlas. The preview can then reuse the SQLite catalog and cached quest phase offline.
-
-| Command | Observed result |
-| --- | --- |
-| `cargo test --offline -p fgo-application --test backend farmer_previews` | 6 passed, 0 failed, 37 filtered |
-| `cargo test` with `CARGO_NET_OFFLINE=true` | 43 passed, 0 failed, 0 ignored |
-| `cargo test --workspace --offline` | The same 43 passed, 0 failed, 0 ignored |
-| `cargo fmt --check` | Passed |
-| `cargo check --workspace --offline` | Passed on Windows/MSVC |
-| `npm.cmd run build` from `apps/desktop` | Vite compiled the React shell |
-| `npm.cmd run tauri -- build --debug --no-bundle` from `apps/desktop` | Built `fgo-desktop.exe` with embedded production frontend assets |
-
-The fixture suite uses the normal catalog, importer, persistence, quest and simulator APIs. It reopens a disk database and simulates a stored Box in every region. It exercises stale concurrent writers, a forced SQL transaction failure, old-schema migration, malformed inputs, per-copy append joins, saved timing overrides, candidate drop ranking and availability boundaries. The five `quest-93000001-3.json` files and the JP farmer servant and affinity files project public Atlas data. Every Box is synthetic. The codec fixtures were generated using Python's gzip/zlib implementations.
-
-The six farmer tests exercise both import and manual preset activation, default training with an optional CE, exact zero values, stored snapshot preservation, old-catalog refresh, the measured timing crosswalk, appearance selection and a persisted zero-duration override. A v4 Box preview against reopened SQLite used zero source reads. These checks use public projections and fixture data offline.
-
-One hand-calculated Arts vector starts at 1,001 ATK. The minimum total is 207. Hit weights 16/33/51 give 33, 68 and 106 damage. Enemies starting at 101, 102 and 208 HP have two, one and zero overkill hits respectively. The per-enemy refunds are 5.47%, 5.35% and 3.66%, totaling **14.48%**. Other fixed vectors cover a non-100 weight sum, Buster zero refund, the two enemy rate fields, distinct card modifiers and grouped damage buffs.
-
-The `sync` example ran against live public Atlas data for each region with quest `93000001`, phase `3`. The table gives the complete export sizes after parsing, plus the enemy counts for that phase. [Live public NA phase](https://api.atlasacademy.io/nice/NA/quest/93000001/3)
-
-| Region | Atlas hash | Atlas timestamp | Servants | CEs | Wars | Enemies by wave | Phase drop rows |
-| --- | --- | ---: | ---: | ---: | ---: | --- | ---: |
-| JP | `6e81ff` | 1796893270 | 491 | 2,724 | 250 | 1, 2 | 4 |
-| NA | `3f038c` | 1796601925 | 431 | 2,143 | 204 | 1, 2 | 4 |
-| TW | `f16904` | 1796797239 | 439 | 2,229 | 209 | 0, 0 | 0 |
-| CN | `3c406c` | 1796899243 | 462 | 2,546 | 231 | 0, 0 | 0 |
-| KR | `b017b3` | 1796915746 | 442 | 2,236 | 217 | 0, 0 | 0 |
-
-The NA toplogin example ran against the persisted public data. Its synthetic Box resolved to 10,026 ATK and produced 24,107 damage per target and 12.70% total refund on wave 2. The JP catalog was refreshed again from the live public exports, including the level caps. The JP v4 example then ran offline without total-ATK input. Tamamo Cat used assumed level 70, 7,566 ATK, a 9.7 s median, 18,192 damage per target and 12.70% total refund. Summer Jeanne used assumed level 80 and 10,519 ATK. Her third and first appearances returned 12.7 and 11.4 s respectively, with the same 18,617 damage per target and 29.28% refund. These timing values are AppMedia's measurements. Local verification checked selection, provenance and simulation using synthetic Boxes.
-
-## Current boundaries
-
-- A stage with an empty enemy roster returns an unavailable-data error for simulation. Availability and drop coverage depend on the selected region and phase.
-- The single-NP preview returns the damage and refund for one attack. Multi-turn replay reads supported active, passive, CE, Mystic Code and NP effects. Break bars, reserve enemies, enemy AI, overcharge-specific values and some conditional effects still limit which clears can be certified.
-- The React interface handles catalog viewing. The shared Tauri handler registry also exposes the planner, advisor, FGA formats and import lifecycle. The [backend verification report](docs/backend-m3-m5.md) records the Windows executable build and the exercised IPC payloads.
