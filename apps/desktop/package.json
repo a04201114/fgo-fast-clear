@@ -2,6 +2,7 @@
   "name": "fgo-fast-clear-desktop",
   "private": true,
   "version": "0.1.0",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "test": "node --test src/box-data.test.js && vitest run src/layout.test.js src/import.test.jsx",

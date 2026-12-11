@@ -61,6 +61,9 @@ with zipfile.ZipFile(apk) as archive, tempfile.TemporaryDirectory() as temporary
     require(libs and any(p.filename.endswith("/libfgo_fast_clear_lib.so") for p in libs), "Native application library missing")
     for entry in archive.namelist():
         require(not re.search(r"(?i)(?:^|/)(?:local\.properties|\.env|toplogin[^/]*|UserData[^/]*\.json)$|\.(?:keystore|jks|db|sqlite\w*|pem|key)$", entry), "Unexpected private-data file in package")
+    project_license = Path(__file__).resolve().parents[1] / "LICENSE"
+    require(archive.read("assets/fgo-fast-clear/LICENSE") == project_license.read_bytes(), "Project LICENSE missing or stale")
+    print("Project MIT LICENSE matches repository")
     segments = 0
     for lib in libs:
         require(lib.filename.startswith("lib/arm64-v8a/"), "Found another ABI")

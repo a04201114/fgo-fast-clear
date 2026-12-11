@@ -14,7 +14,14 @@ val tauriProperties = Properties().apply {
     }
 }
 
+// Only the project license is copied. Keep the repository outside the APK asset roots.
+val projectLicense = tasks.register<Sync>("projectLicense") {
+    from(rootProject.file("../../../../../LICENSE"))
+    into(layout.buildDirectory.dir("generated/projectLicense/fgo-fast-clear"))
+}
+
 android {
+    sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/projectLicense").get().asFile)
     compileSdk = 37
     ndkVersion = "28.2.13676358"
     buildToolsVersion = "37.0.0"
@@ -63,6 +70,8 @@ android {
         buildConfig = true
     }
 }
+
+tasks.named("preBuild") { dependsOn(projectLicense) }
 
 kotlin {
     compilerOptions {
