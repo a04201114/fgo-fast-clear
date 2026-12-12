@@ -30,7 +30,12 @@ export function QuestPage() {
           <strong>{s?.name || "選擇關卡"}</strong>
           <small>
             {s
-              ? "Phase " + s.phase + (p ? " · " + p.quest.consume + " AP" : "")
+              ? "Phase " +
+                s.phase +
+                (p ? " · " + p.quest.consume + " AP" : "") +
+                (p?.enemy_source_region && p.enemy_source_region !== p.region
+                  ? ` · 敵方援引 ${p.enemy_source_region}`
+                  : "")
               : "活動、日常與 Free Quest"}
           </small>
         </span>
@@ -365,25 +370,40 @@ export function QuestDetail() {
   const a = usePhone(),
     p = a.phaseData;
   if (!p) return <button onClick={() => a.go("picker")}>更換關卡</button>;
+  const fallbackRegion =
+    p.enemy_source_region && p.enemy_source_region !== p.region
+      ? p.enemy_source_region
+      : null;
+  const missingEnemyText =
+    p.region === "JP"
+      ? "資料不足（此關卡未提供敵方波次資料）"
+      : "資料不足（此服及 JP 同關卡皆無敵方資料）";
   return (
     <section className="panel">
       <div className="line">
         <h3>{p.quest.name}</h3>
         {a.dual && <button onClick={() => a.go("picker")}>更換關卡</button>}
       </div>
-      {p.stages.map((w) => (
-        <p className="wave" key={w.wave}>
-          <b>W{w.wave}</b>
-          {w.enemies
-            .map(
-              (e) =>
-                (classes[e.svt?.className] || e.svt?.className) +
-                " " +
-                e.hp.toLocaleString(),
-            )
-            .join(" / ") || "該服未提供敵方資料"}
-        </p>
-      ))}
+      {fallbackRegion && (
+        <p className="caption">敵方配置援引 {fallbackRegion} 同關卡資料</p>
+      )}
+      {p.stages?.length ? (
+        p.stages.map((w) => (
+          <p className="wave" key={w.wave}>
+            <b>W{w.wave}</b>
+            {w.enemies
+              .map(
+                (e) =>
+                  (classes[e.svt?.className] || e.svt?.className) +
+                  " " +
+                  e.hp.toLocaleString(),
+              )
+              .join(" / ") || missingEnemyText}
+          </p>
+        ))
+      ) : (
+        <p className="caption">{missingEnemyText}</p>
+      )}
     </section>
   );
 }

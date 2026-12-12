@@ -659,7 +659,11 @@ export function App() {
       !phaseData?.stages?.length ||
       phaseData.stages.some((w) => !w.enemies.length)
     ) {
-      setMsg("目前沒有完整敵方資料。請重選有敵方編成的 Phase。");
+      setMsg(
+        phaseData?.region === "JP"
+          ? "目前沒有完整敵方資料。請重選有敵方編成的 Phase。"
+          : "目前沒有完整敵方資料（含跨服援引 JP 後仍無敵人配置）。請重選有敵方編成的 Phase。",
+      );
       return;
     }
     if (!player && allowEmpty !== true) {

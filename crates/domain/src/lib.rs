@@ -323,6 +323,8 @@ pub struct QuestSnapshot {
     pub quest: Quest,
     pub phase: u32,
     pub enemy_hash: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enemy_source_region: Option<Region>,
     pub stages: Vec<Stage>,
     pub drops: Vec<DropSample>,
 }

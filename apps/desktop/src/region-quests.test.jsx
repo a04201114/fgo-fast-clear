@@ -22,7 +22,7 @@ vi.mock("./platform.js", () => ({
 }));
 
 import { App } from "./main.jsx";
-import { Picker } from "./Quests.jsx";
+import { Picker, QuestDetail } from "./Quests.jsx";
 import { Phone } from "./ui.jsx";
 import { call } from "./platform.js";
 
@@ -410,5 +410,216 @@ describe("regional quest picker isolation and filtering", () => {
     expect(host.textContent).toContain("KR Event Node");
     expect(host.textContent).not.toContain("JP Event Node");
     expect(listedRegions).toEqual(["JP", "KR"]);
+  });
+});
+
+describe("cross-region enemy fallback display and solve flow", () => {
+  it("shows JP enemy fallback indicator while keeping TW quest title and allowing solve", async () => {
+    const searchCalls = [];
+    const twFallbackPhase = {
+      region: "TW",
+      version: { hash: "tw-v1", timestamp: 10 },
+      quest: {
+        id: 93000001,
+        name: "宅邸殘跡",
+        consume: 3,
+        recommendLv: "5",
+        phases: [1, 2, 3],
+      },
+      phase: 3,
+      enemy_hash: "1_0301_2a84655",
+      enemy_source_region: "JP",
+      stages: [
+        {
+          wave: 1,
+          enemies: [
+            {
+              uniqueId: 7,
+              name: "スケルトン",
+              hp: 808,
+              svt: { id: 9930100, className: "saber", attribute: "human" },
+            },
+          ],
+        },
+        {
+          wave: 2,
+          enemies: [
+            {
+              uniqueId: 8,
+              name: "スケルトンＡ",
+              hp: 808,
+              svt: { id: 9930100, className: "saber", attribute: "human" },
+            },
+            {
+              uniqueId: 9,
+              name: "スケルトンＢ",
+              hp: 1007,
+              svt: { id: 9930100, className: "saber", attribute: "human" },
+            },
+          ],
+        },
+      ],
+      drops: [],
+    };
+    let storedPrefs = { active: "TW", region_confirmed: true, regions: {} };
+    call.mockImplementation(async (op, args) => {
+      if (op === "get_preferences") return storedPrefs;
+      if (op === "set_preferences") {
+        storedPrefs = args.settings;
+        return null;
+      }
+      if (op === "box_status" || op === "current_search") return null;
+      if (op === "catalog_status") {
+        return {
+          region: args.region,
+          planning_ready: true,
+          version: { hash: "tw-v1", timestamp: 10 },
+          servants: 1,
+          equips: 0,
+          wars: 1,
+        };
+      }
+      if (op === "player_snapshot") {
+        return {
+          region: "TW",
+          profile: "phone",
+          origin: "Manual",
+          servants: {},
+          equips: {},
+          items: {},
+          mystic_codes: {},
+        };
+      }
+      if (op === "picker_catalog") {
+        return {
+          servants: [
+            { id: 101, collectionNo: 7, name: "Saber", np: 1001, className: "saber" },
+          ],
+          equips: [],
+          items: {},
+          phases: [],
+          mystic: [],
+        };
+      }
+      if (op === "list_quests") {
+        return {
+          region: "TW",
+          now: args.now,
+          weekday: 5,
+          reset_offset_seconds: 8 * 3600,
+          event: [],
+          daily: [],
+          free: [
+            {
+              quest: {
+                id: 93000001,
+                name: "宅邸殘跡",
+                consume: 3,
+                recommendLv: "5",
+                phases: [3],
+              },
+              availability: "Open",
+            },
+          ],
+        };
+      }
+      if (op === "quest_phase") {
+        expect(args).toEqual({ region: "TW", quest: 93000001, phase: 3 });
+        return twFallbackPhase;
+      }
+      if (op === "search_plans") {
+        searchCalls.push(args.request);
+        return {
+          plans: [],
+          near: [],
+          notes: [],
+          stats: {
+            parties: 1,
+            replayed: 1,
+            budget_reached: false,
+            diagnostics: [],
+          },
+        };
+      }
+      return null;
+    });
+
+    await act(async () => {
+      root.render(<App />);
+    });
+    await flush();
+
+    await clickButton("關卡");
+    await flush();
+    await clickButton("選擇關卡");
+    await flush();
+    await clickButton("Free (1)");
+    await flush();
+    await clickButton("宅邸殘跡");
+    await flush();
+
+    // Preserves TW title & server, displays JP enemy fallback notice and wave enemies
+    expect(host.querySelector("button.region")?.textContent).toContain("TW");
+    expect(host.textContent).toContain("宅邸殘跡");
+    expect(host.textContent).toContain("敵方援引 JP");
+    expect(host.textContent).toContain("敵方配置援引 JP 同關卡資料");
+    expect(host.textContent).toContain("劍 808");
+    expect(host.textContent).toContain("劍 1,007");
+
+    // Solve proceeds using TW context without flagging missing enemy data
+    await clickButton("開始試算");
+    await flush();
+    expect(searchCalls).toHaveLength(1);
+    expect(searchCalls[0].context.region).toBe("TW");
+    expect(searchCalls[0].context.quest).toBe(93000001);
+    expect(searchCalls[0].context.phase).toBe(3);
+  });
+
+  it("shows insufficient enemy message only when even JP has no enemies, and hides badge for native data", async () => {
+    const renderDetail = async (phaseData) =>
+      act(async () => {
+        root.render(
+          <Phone.Provider value={{ phaseData, dual: false, go: vi.fn() }}>
+            <QuestDetail />
+          </Phone.Provider>,
+        );
+      });
+
+    await renderDetail({
+      region: "TW",
+      quest: { id: 94999999, name: "台服未知關卡", consume: 40 },
+      phase: 1,
+      enemy_source_region: null,
+      stages: [],
+      drops: [],
+    });
+    expect(host.textContent).toContain("台服未知關卡");
+    expect(host.textContent).toContain("資料不足（此服及 JP 同關卡皆無敵方資料）");
+    expect(host.textContent).not.toContain("敵方配置援引");
+
+    await renderDetail({
+      region: "NA",
+      quest: { id: 93000001, name: "The Residential Ruin", consume: 3 },
+      phase: 3,
+      enemy_source_region: null,
+      stages: [
+        {
+          wave: 1,
+          enemies: [
+            {
+              uniqueId: 7,
+              name: "Skeleton",
+              hp: 808,
+              svt: { id: 9930100, className: "saber", attribute: "human" },
+            },
+          ],
+        },
+      ],
+      drops: [],
+    });
+    expect(host.textContent).toContain("The Residential Ruin");
+    expect(host.textContent).toContain("劍 808");
+    expect(host.textContent).not.toContain("敵方配置援引");
+    expect(host.textContent).not.toContain("資料不足");
   });
 });

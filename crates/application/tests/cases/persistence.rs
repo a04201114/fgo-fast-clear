@@ -79,10 +79,15 @@ fn material_lookup_loads_candidates_once_and_reports_unsampled_phases() {
         src.calls
             .borrow()
             .iter()
-            .filter(|p| p.starts_with("/nice/"))
+            .filter(|p| p.starts_with("/nice/KR/"))
             .count(),
         2
     );
+    // KR 93000001/3 lacks enemy data so it borrows JP enemy waves without mixing JP drops into KR.
+    assert!(src
+        .calls
+        .borrow()
+        .contains(&"/nice/JP/quest/93000001/3".to_owned()));
 }
 
 #[test]

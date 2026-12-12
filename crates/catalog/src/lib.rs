@@ -137,6 +137,97 @@ struct PhaseResponse {
     stages: Vec<Stage>,
     drops: Vec<DropSample>,
 }
+fn enemy_fallback_regions(region: Region) -> &'static [Region] {
+    match region {
+        Region::JP => &[],
+        Region::NA => &[Region::JP],
+        Region::TW | Region::CN | Region::KR => &[Region::JP, Region::NA],
+    }
+}
+fn has_enemy_roster(stages: &[Stage]) -> bool {
+    !stages.is_empty()
+        && stages.iter().enumerate().all(|(index, stage)| {
+            stage.wave as usize == index + 1
+                && !stage.enemies.is_empty()
+                && stage.enemies.iter().all(|enemy| {
+                    enemy.hp > 0
+                        && !enemy.svt.class_name.is_empty()
+                        && !enemy.svt.attribute.is_empty()
+                })
+        })
+}
+pub fn has_complete_enemies(stages: &[Stage]) -> bool {
+    has_enemy_roster(stages)
+        && stages.iter().all(|stage| {
+            stage
+                .enemies
+                .iter()
+                .all(|enemy| enemy.server_mod.as_ref().and_then(|m| m.td_rate).is_some())
+        })
+}
+fn load_fallback_phase(
+    store: &Store,
+    source: &impl PublicSource,
+    fallback_region: Region,
+    quest: Id,
+    phase: u32,
+    allow_cache: bool,
+) -> Option<(Option<String>, Vec<Stage>)> {
+    if allow_cache {
+        if let Ok(Some(version)) = store.version(fallback_region) {
+            if let Ok(Some(cached)) = store.phase(fallback_region, &version, quest, phase) {
+                if has_complete_enemies(&cached.stages) {
+                    return Some((cached.enemy_hash, cached.stages));
+                }
+            }
+        }
+    }
+    let path = format!("/nice/{}/quest/{quest}/{phase}", fallback_region.code());
+    let data: PhaseResponse = read(source, &path).ok()?;
+    if data.quest.id != quest || data.phase != phase {
+        return None;
+    }
+    Some((data.enemy_hash, data.stages))
+}
+fn enrich_enemies(
+    store: &Store,
+    source: &impl PublicSource,
+    snapshot: &mut QuestSnapshot,
+    allow_cache: bool,
+) -> bool {
+    if has_complete_enemies(&snapshot.stages) {
+        return false;
+    }
+    let mut partial: Option<(Region, Option<String>, Vec<Stage>)> = None;
+    for &fallback_region in enemy_fallback_regions(snapshot.region) {
+        let Some((enemy_hash, stages)) = load_fallback_phase(
+            store,
+            source,
+            fallback_region,
+            snapshot.quest.id,
+            snapshot.phase,
+            allow_cache,
+        ) else {
+            continue;
+        };
+        if has_complete_enemies(&stages) {
+            snapshot.stages = stages;
+            snapshot.enemy_hash = enemy_hash.or_else(|| snapshot.enemy_hash.take());
+            snapshot.enemy_source_region = Some(fallback_region);
+            return true;
+        }
+        if partial.is_none() && !has_enemy_roster(&snapshot.stages) && has_enemy_roster(&stages) {
+            partial = Some((fallback_region, enemy_hash, stages));
+        }
+    }
+    if let Some((fallback_region, enemy_hash, stages)) = partial {
+        snapshot.stages = stages;
+        snapshot.enemy_hash = enemy_hash.or_else(|| snapshot.enemy_hash.take());
+        snapshot.enemy_source_region = Some(fallback_region);
+        return true;
+    }
+    false
+}
 pub fn quest_phase(
     store: &Store,
     source: &impl PublicSource,
@@ -147,10 +238,16 @@ pub fn quest_phase(
     let version = store
         .version(region)?
         .context("refresh this region before loading a phase")?;
-    if let Some(hit) = store.phase(region, &version, quest, phase)? {
+    if let Some(mut hit) = store.phase(region, &version, quest, phase)? {
+        if has_complete_enemies(&hit.stages) || enemy_fallback_regions(region).is_empty() {
+            return Ok(hit);
+        }
+        if enrich_enemies(store, source, &mut hit, true) {
+            store.save_phase(&hit)?;
+        }
         return Ok(hit);
     }
-    download_phase(store, source, region, quest, phase, version)
+    download_phase(store, source, region, quest, phase, version, true)
 }
 /// Refresh the selected upstream enemy hash and drop samples even within one master-data revision.
 pub fn refresh_phase(
@@ -163,7 +260,7 @@ pub fn refresh_phase(
     let version = store
         .version(region)?
         .context("refresh this region before loading a phase")?;
-    download_phase(store, source, region, quest, phase, version)
+    download_phase(store, source, region, quest, phase, version, false)
 }
 fn download_phase(
     store: &Store,
@@ -172,6 +269,7 @@ fn download_phase(
     quest: Id,
     phase: u32,
     version: Version,
+    allow_fallback_cache: bool,
 ) -> Result<QuestSnapshot> {
     if manifest(source, region)? != version {
         bail!("regional catalog is stale; refresh before loading this quest")
@@ -186,15 +284,17 @@ fn download_phase(
         manifest(source, region)? == version,
         "Atlas changed while loading this phase"
     );
-    let snapshot = QuestSnapshot {
+    let mut snapshot = QuestSnapshot {
         region,
         version,
         quest: data.quest,
         phase: data.phase,
         enemy_hash: data.enemy_hash,
+        enemy_source_region: None,
         stages: data.stages,
         drops: data.drops,
     };
+    enrich_enemies(store, source, &mut snapshot, allow_fallback_cache);
     store.save_phase(&snapshot)?;
     Ok(snapshot)
 }

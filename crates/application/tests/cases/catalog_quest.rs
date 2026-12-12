@@ -65,14 +65,15 @@ fn every_region_uses_its_own_thirteen_export_paths_and_real_phase_projection() {
         assert_eq!(phase.region, r);
         assert_eq!((phase.quest.id, phase.phase), (93000001, 3));
         let counts: Vec<_> = phase.stages.iter().map(|s| s.enemies.len()).collect();
+        assert_eq!(counts, [1, 2]);
+        let enemy = &phase.stages[0].enemies[0];
+        assert_eq!(enemy.svt.class_name, "saber");
+        assert_eq!(enemy.server_mod.as_ref().unwrap().td_rate, Some(1200));
         if matches!(r, Region::JP | Region::NA) {
-            assert_eq!(counts, [1, 2]);
-            let enemy = &phase.stages[0].enemies[0];
-            assert_eq!(enemy.svt.class_name, "saber");
-            assert_eq!(enemy.server_mod.as_ref().unwrap().td_rate, Some(1200));
+            assert_eq!(phase.enemy_source_region, None);
             assert!(!phase.drops.is_empty());
         } else {
-            assert_eq!(counts, [0, 0]);
+            assert_eq!(phase.enemy_source_region, Some(Region::JP));
             assert!(phase.drops.is_empty());
         }
         assert!(src
@@ -533,6 +534,340 @@ fn event_quests_exclude_permanent_story_and_shop_wars_and_isolate_regions() {
         jp.event.iter().map(|e| e.quest.id).collect::<Vec<_>>(),
         vec![9001, 9002]
     );
+}
+#[test]
+fn non_jp_empty_enemies_fallback_to_jp_for_simulation_and_solver_without_breaking_region_isolation()
+{
+    use fgo_application::*;
+
+    for (region, expected_name) in [
+        (Region::TW, "宅邸殘跡"),
+        (Region::CN, "宅邸残迹"),
+        (Region::KR, "집터"),
+    ] {
+        let (mut app, mut src) = ready(region);
+        // Only the selected non-JP region is synced; JP catalog is NEVER synced in Store.
+        assert!(app.store.version(Region::JP).unwrap().is_none());
+
+        // Replace regional event list with a region-only event so we can verify list isolation after fallback.
+        let regional_events = serde_json::json!([{
+            "id": 88001,
+            "name": format!("{} Only Event", region.code()),
+            "type": "eventQuest",
+            "startedAt": 1000,
+            "endedAt": 2000,
+            "warIds": [8801]
+        }]);
+        let regional_wars = serde_json::json!([{
+            "id": 8801,
+            "eventId": 88001,
+            "name": format!("{} Only War", region.code()),
+            "flags": ["isEvent"],
+            "spots": [{
+                "id": 1,
+                "quests": [{
+                    "id": 98001,
+                    "name": format!("{} Local Event Quest", region.code()),
+                    "type": "event",
+                    "warId": 8801,
+                    "consumeType": "ap",
+                    "consume": 40,
+                    "openedAt": 1000,
+                    "closedAt": 2000,
+                    "phases": [1],
+                    "releaseConditions": [],
+                    "releaseOverwrites": []
+                }]
+            }]
+        }]);
+        let mut planner_servants: Vec<serde_json::Value> =
+            serde_json::from_slice(&std::fs::read(fixture("planner/nice_servant.json")).unwrap())
+                .unwrap();
+        for servant in &mut planner_servants {
+            if let Some(curve) = servant["atkGrowth"].as_array_mut() {
+                for atk in curve {
+                    *atk = serde_json::json!(atk.as_u64().unwrap() * 10);
+                }
+            }
+        }
+        src.overrides.insert(
+            format!("/export/{}/nice_servant.json", region.code()),
+            serde_json::to_vec(&planner_servants).unwrap(),
+        );
+        src.overrides.insert(
+            format!("/export/{}/nice_equip.json", region.code()),
+            std::fs::read(fixture("planner/nice_equip.json")).unwrap(),
+        );
+        src.overrides.insert(
+            format!("/export/{}/nice_mystic_code.json", region.code()),
+            std::fs::read(fixture("planner/nice_mystic_code.json")).unwrap(),
+        );
+        src.overrides.insert(
+            format!("/export/{}/nice_event.json", region.code()),
+            serde_json::to_vec(&regional_events).unwrap(),
+        );
+        src.overrides.insert(
+            format!("/export/{}/nice_war.json", region.code()),
+            serde_json::to_vec(&regional_wars).unwrap(),
+        );
+        src.set_version(region, &format!("fallback-{}", region.code()), 1700099999);
+        assert_eq!(app.refresh(&src, region).unwrap(), Refresh::Updated);
+        src.calls.borrow_mut().clear();
+
+        let phase = app.phase(&src, region, 93000001, 3).unwrap();
+        assert_eq!(phase.region, region);
+        assert_eq!(phase.quest.id, 93000001);
+        assert_eq!(phase.phase, 3);
+        assert_eq!(phase.quest.name, expected_name);
+        assert_eq!(phase.enemy_source_region, Some(Region::JP));
+        assert!(phase.drops.is_empty());
+        assert_eq!(
+            phase
+                .stages
+                .iter()
+                .map(|s| s.enemies.len())
+                .collect::<Vec<_>>(),
+            vec![1, 2]
+        );
+        let w1 = &phase.stages[0].enemies[0];
+        assert_eq!(w1.hp, 808);
+        assert_eq!(w1.svt.class_name, "saber");
+        assert_eq!(w1.svt.attribute, "human");
+        assert!(w1.traits.iter().any(|t| t.id == 1002));
+        assert_eq!(w1.server_mod.as_ref().unwrap().td_rate, Some(1200));
+
+        // Fallback queried JP quest phase only — never synced JP catalog exports.
+        let calls = src.calls.borrow().clone();
+        assert!(calls.contains(&format!("/nice/{}/quest/93000001/3", region.code())));
+        assert!(calls.contains(&"/nice/JP/quest/93000001/3".to_owned()));
+        assert!(!calls.iter().any(|c| c.starts_with("/export/JP/")));
+        assert!(app.store.version(Region::JP).unwrap().is_none());
+
+        // Cached fallback phase works completely offline without additional network calls.
+        src.calls.borrow_mut().clear();
+        let cached = app.phase(&src, region, 93000001, 3).unwrap();
+        assert_eq!(cached.enemy_source_region, Some(Region::JP));
+        assert!(src.calls.borrow().is_empty());
+
+        // Import Box and verify simulator preview, plan replay, and solver all succeed on the fallback quest.
+        let box_bytes = std::fs::read(fixture("planner/box.json")).unwrap();
+        app.import_selected(
+            &ImportSelection {
+                region,
+                profile: "planner".into(),
+                format: Format::Manual,
+                user_index: None,
+            },
+            &box_bytes,
+        )
+        .unwrap();
+
+        let preview = app
+            .preview(
+                &src,
+                PreviewRequest {
+                    region,
+                    profile: "planner",
+                    copy: "s1",
+                    equip_copy: Some("e1"),
+                    quest: 93000001,
+                    phase: 3,
+                    wave: 1,
+                    np: 1011,
+                    target: None,
+                    attack_override: None,
+                    effects: Default::default(),
+                    defenses: Default::default(),
+                },
+            )
+            .unwrap();
+        assert!(preview.wave.cleared);
+        assert_eq!(preview.wave.enemies.len(), 1);
+        assert!(preview.wave.refund > 0);
+
+        let party = Party {
+            slots: std::array::from_fn(|i| {
+                let n = i + 1;
+                Some(Member {
+                    unit: Unit::Owned {
+                        copy: format!("s{n}"),
+                        ce: Some(format!("e{n}")),
+                    },
+                    np: (100 + n as u32) * 10 + 1,
+                    skill_ids: [None; 3],
+                    appearance: None,
+                })
+            }),
+            mystic_code: Some(20),
+        };
+        let script = Script {
+            turns: vec![
+                Turn {
+                    wave: 1,
+                    actions: vec![Action::Np { seat: 1 }],
+                },
+                Turn {
+                    wave: 2,
+                    actions: vec![Action::Np { seat: 2 }],
+                },
+            ],
+        };
+        let context = ContextRequest {
+            region,
+            profile: "planner".into(),
+            quest: 93000001,
+            phase: 3,
+            rules: Rules::default(),
+            pacing: Pacing::default(),
+        };
+        let replay = app
+            .simulate_plan(
+                &src,
+                &PlanInput {
+                    context: context.clone(),
+                    party: party.clone(),
+                    script: script.clone(),
+                },
+            )
+            .unwrap();
+        assert!(replay.cleared);
+        assert!(replay.zero_random);
+
+        let solved = app
+            .search_plans(
+                &src,
+                &SearchInput {
+                    context,
+                    search: Search {
+                        parties: vec![party],
+                        scripts: vec![script],
+                        ..Default::default()
+                    },
+                },
+            )
+            .unwrap();
+        assert!(!solved.plans.is_empty());
+        assert!(solved.plans[0].replay.cleared);
+
+        // Server quest list remains strictly isolated to the selected region (never mixes JP quests).
+        let listed = app.list_quests(region, 1500).unwrap();
+        assert_eq!(listed.region, region);
+        assert_eq!(
+            listed.event.iter().map(|e| e.quest.id).collect::<Vec<_>>(),
+            vec![98001]
+        );
+    }
+}
+#[test]
+fn cross_region_fallback_handles_empty_stages_secondary_na_stale_cache_and_missing_jp() {
+    // 1) TW empty stages[] falls back to JP
+    let (app, mut src) = ready(Region::TW);
+    let mut tw_empty_stages: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(fixture("atlas/TW/quest-93000001-3.json")).unwrap())
+            .unwrap();
+    tw_empty_stages["stages"] = serde_json::json!([]);
+    src.overrides.insert(
+        "/nice/TW/quest/93000001/3".into(),
+        serde_json::to_vec(&tw_empty_stages).unwrap(),
+    );
+    let phase = app.phase(&src, Region::TW, 93000001, 3).unwrap();
+    assert_eq!(phase.region, Region::TW);
+    assert_eq!(phase.quest.name, "宅邸殘跡");
+    assert_eq!(phase.enemy_source_region, Some(Region::JP));
+    assert_eq!(phase.stages.len(), 2);
+
+    // 2) TW empty enemies + JP missing/empty falls back to NA
+    let (app, mut src) = ready(Region::TW);
+    src.overrides.insert(
+        "/nice/JP/quest/93000001/3".into(),
+        std::fs::read(fixture("atlas/TW/quest-93000001-3.json")).unwrap(),
+    );
+    let phase = app.phase(&src, Region::TW, 93000001, 3).unwrap();
+    assert_eq!(phase.region, Region::TW);
+    assert_eq!(phase.quest.name, "宅邸殘跡");
+    assert_eq!(phase.enemy_source_region, Some(Region::NA));
+    assert_eq!(phase.stages[0].enemies[0].hp, 808);
+    assert!(phase.drops.is_empty());
+
+    // 3) NA empty enemies falls back to JP
+    let (app, mut src) = ready(Region::NA);
+    let mut na_empty: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(fixture("atlas/NA/quest-93000001-3.json")).unwrap())
+            .unwrap();
+    na_empty["stages"] = serde_json::json!([]);
+    src.overrides.insert(
+        "/nice/NA/quest/93000001/3".into(),
+        serde_json::to_vec(&na_empty).unwrap(),
+    );
+    let phase = app.phase(&src, Region::NA, 93000001, 3).unwrap();
+    assert_eq!(phase.region, Region::NA);
+    assert_eq!(phase.quest.name, "The Residential Ruin");
+    assert_eq!(phase.enemy_source_region, Some(Region::JP));
+    assert_eq!(phase.stages.len(), 2);
+    assert!(!phase.drops.is_empty());
+
+    // 4) Legacy cached empty TW snapshot self-heals on next phase load
+    let (app, src) = ready(Region::TW);
+    let tw_version = app.store.version(Region::TW).unwrap().unwrap();
+    let tw_raw: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(fixture("atlas/TW/quest-93000001-3.json")).unwrap())
+            .unwrap();
+    let legacy = QuestSnapshot {
+        region: Region::TW,
+        version: tw_version,
+        quest: serde_json::from_value(tw_raw).unwrap(),
+        phase: 3,
+        enemy_hash: None,
+        enemy_source_region: None,
+        stages: vec![
+            Stage {
+                wave: 1,
+                enemies: vec![],
+            },
+            Stage {
+                wave: 2,
+                enemies: vec![],
+            },
+        ],
+        drops: vec![],
+    };
+    app.store.save_phase(&legacy).unwrap();
+    let healed = app.phase(&src, Region::TW, 93000001, 3).unwrap();
+    assert_eq!(healed.enemy_source_region, Some(Region::JP));
+    assert_eq!(healed.stages[0].enemies.len(), 1);
+    assert_eq!(healed.stages[1].enemies.len(), 2);
+
+    // 5) When JP and NA also lack enemies, returns snapshot without crashing and reports no fallback
+    let (app, mut src) = ready(Region::TW);
+    let empty_bytes = std::fs::read(fixture("atlas/TW/quest-93000001-3.json")).unwrap();
+    src.overrides
+        .insert("/nice/JP/quest/93000001/3".into(), empty_bytes.clone());
+    src.overrides
+        .insert("/nice/NA/quest/93000001/3".into(), empty_bytes);
+    let unresolved = app.phase(&src, Region::TW, 93000001, 3).unwrap();
+    assert_eq!(unresolved.region, Region::TW);
+    assert_eq!(unresolved.enemy_source_region, None);
+    assert!(unresolved.stages.iter().all(|s| s.enemies.is_empty()));
+
+    // 6) JP itself never falls back to NA when JP has empty enemies
+    let (app, mut src) = ready(Region::JP);
+    let mut jp_empty: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(fixture("atlas/JP/quest-93000001-3.json")).unwrap())
+            .unwrap();
+    jp_empty["stages"] = serde_json::json!([]);
+    src.overrides.insert(
+        "/nice/JP/quest/93000001/3".into(),
+        serde_json::to_vec(&jp_empty).unwrap(),
+    );
+    src.calls.borrow_mut().clear();
+    let jp_phase = app.phase(&src, Region::JP, 93000001, 3).unwrap();
+    assert_eq!(jp_phase.enemy_source_region, None);
+    assert!(jp_phase.stages.is_empty());
+    assert!(!src
+        .calls
+        .borrow()
+        .iter()
+        .any(|p| p.starts_with("/nice/NA/")));
 }
 #[test]
 fn weighted_counts_per_ap_distinguish_zero_unknown_and_free() {
