@@ -60,6 +60,33 @@ jobs:
           grep -F 'rusqlite feature "bundled"' "$RUNNER_TEMP/fgo-tree.txt"
           grep -F 'reqwest feature "rustls-tls-webpki-roots"' "$RUNNER_TEMP/fgo-tree.txt"
           if grep -E 'fgo-local-bridge|native-tls v|openssl-sys v' "$RUNNER_TEMP/fgo-tree.txt"; then exit 1; fi
+      - name: Configure Gradle Maven Central mirror
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cat <<'EOF' > "$HOME/.gradle/init.d/maven-mirror.gradle"
+          def mirrorUrl = "https://maven-central.storage-download.googleapis.com/maven2/"
+          beforeSettings { settings ->
+              settings.pluginManagement.repositories {
+                  maven { url = uri(mirrorUrl) }
+                  google()
+                  gradlePluginPortal()
+                  mavenCentral()
+              }
+          }
+          gradle.beforeProject { project ->
+              project.buildscript.repositories {
+                  maven { url = uri(mirrorUrl) }
+                  google()
+                  gradlePluginPortal()
+                  mavenCentral()
+              }
+              project.repositories {
+                  maven { url = uri(mirrorUrl) }
+                  google()
+                  mavenCentral()
+              }
+          }
+          EOF
       - name: Build arm64 APK
         working-directory: apps/desktop
         run: npm run tauri -- android build --ci --apk --target aarch64 --split-per-abi
